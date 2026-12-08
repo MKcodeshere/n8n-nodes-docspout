@@ -1,0 +1,55 @@
+{
+  "name": "n8n-nodes-docspout",
+  "version": "0.1.0",
+  "description": "Render PDFs from templates in n8n: invoices, certificates, reports.",
+  "keywords": [
+    "n8n-community-node-package",
+    "pdf",
+    "invoice",
+    "certificate"
+  ],
+  "license": "MIT",
+  "homepage": "https://docspout.com/use-cases/n8n-pdf-generator",
+  "author": {
+    "name": "Muthu Kumaran",
+    "email": "support@docspout.com",
+    "url": "https://docspout.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MKcodeshere/n8n-nodes-docspout.git"
+  },
+  "bugs": {
+    "url": "https://github.com/MKcodeshere/n8n-nodes-docspout/issues"
+  },
+  "type": "commonjs",
+  "scripts": {
+    "build": "n8n-node build",
+    "lint": "n8n-node lint",
+    "typecheck": "tsc --noEmit",
+    "release": "n8n-node release",
+    "prepublishOnly": "n8n-node prerelease"
+  },
+  "files": [
+    "dist"
+  ],
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": [
+      "dist/credentials/DocspoutApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/Docspout/Docspout.node.js"
+    ]
+  },
+  "devDependencies": {
+    "@n8n/node-cli": "^0.56.4",
+    "@types/node": "^26.6.6",
+    "eslint": "9.39.4",
+    "n8n-workflow": "^2.16.0",
+    "typescript": "^5.9.3"
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  }
+}

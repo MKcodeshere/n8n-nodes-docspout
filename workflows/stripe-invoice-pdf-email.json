@@ -1,0 +1,179 @@
+{
+  "name": "Docspout: Stripe invoice paid → PDF invoice by email",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Stripe paid invoice to PDF by Gmail\nFor small businesses that bill with Stripe and want customers to get an invoice PDF in their own layout.\n\n### How it works\n1. Stripe sends an `invoice.paid` event.\n2. Docspout fills your invoice template with the number, dates, customer, line items and total.\n3. Gmail sends the PDF to the customer.\n\nThe Idempotency-Key is the Stripe event id. A webhook retried within 7 days, which is how long Docspout keeps keys, never renders or counts twice. The email step still runs again.\n\n### Setup\n1. In Docspout, open an **Invoice** starter, click **Publish**, and copy its template id (`tpl_...`).\n2. Paste it over `tpl_REPLACE_ME` in the **Render invoice PDF** node. In the same body, change `Your address` and the fallback name `Your company`.\n3. Credentials → New → **Header Auth**: name `Authorization`, value `Bearer sk_test_...` (a test key while you try it; switch to a live key after). Call it `Docspout API key` and select it in **Render invoice PDF**.\n4. Connect your Stripe and Gmail accounts.\n\n### Customization\nChange the layout and currency in the template. The Invoice starter prints US dollars, and the node divides Stripe amounts by 100, so adjust that for currencies without cents.\n\n**Limits.** Docspout renders from a template made in its block editor and does not take raw HTML. The free plan is 100 PDFs a month. Test keys watermark the PDF. Only the line items inside the Stripe event are used.",
+        "height": 620,
+        "width": 640,
+        "color": 1
+      },
+      "id": "note",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -740,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Make the invoice\nA paid Stripe invoice becomes a PDF in your layout.",
+        "height": 380,
+        "width": 440,
+        "color": 7
+      },
+      "id": "note-section-1",
+      "name": "Section: render",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Send it\nThe customer gets the PDF.",
+        "height": 380,
+        "width": 260,
+        "color": 7
+      },
+      "id": "note-section-2",
+      "name": "Section: send",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        440,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "events": [
+          "invoice.paid"
+        ]
+      },
+      "id": "stripe-trigger",
+      "name": "Stripe: invoice paid",
+      "type": "n8n-nodes-base.stripeTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "docspout-stripe-invoice",
+      "credentials": {
+        "stripeApi": {
+          "id": "",
+          "name": "Stripe account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://docspout.com/v1/renders",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ template: 'tpl_REPLACE_ME', output: 'pdf', filename: 'invoice-' + ($json.data.object.number || $json.data.object.id), data: { number: $json.data.object.number || $json.data.object.id, issued: new Date($json.data.object.created * 1000).toISOString().slice(0, 10), due: $json.data.object.due_date ? new Date($json.data.object.due_date * 1000).toISOString().slice(0, 10) : new Date($json.data.object.created * 1000).toISOString().slice(0, 10), company: { name: $json.data.object.account_name || 'Your company', address: 'Your address' }, customer: { name: $json.data.object.customer_name || $json.data.object.customer_email, email: $json.data.object.customer_email }, items: $json.data.object.lines.data.map(l => ({ name: l.description, qty: l.quantity, price: (l.price ? l.price.unit_amount : l.amount / l.quantity) / 100, amount: l.amount / 100 })), total: $json.data.object.total / 100, notes: 'Paid with Stripe. Thank you!' } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "render-invoice-pdf",
+      "name": "Render invoice PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Docspout API key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Stripe: invoice paid').item.json.data.object.customer_email }}",
+        "subject": "=Your invoice {{ $('Stripe: invoice paid').item.json.data.object.number }}",
+        "emailType": "text",
+        "message": "Thanks for your payment. Your invoice is attached.",
+        "options": {
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "data"
+              }
+            ]
+          }
+        }
+      },
+      "id": "gmail",
+      "name": "Email the PDF",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        520,
+        0
+      ],
+      "webhookId": "docspout-gmail-1",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Stripe: invoice paid": {
+      "main": [
+        [
+          {
+            "node": "Render invoice PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render invoice PDF": {
+      "main": [
+        [
+          {
+            "node": "Email the PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

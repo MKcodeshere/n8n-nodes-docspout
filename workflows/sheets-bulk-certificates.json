@@ -1,0 +1,184 @@
+{
+  "name": "Docspout: Google Sheet → bulk certificates",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Google Sheet to bulk certificates\nFor trainers, course creators and event teams who need one certificate per row of a sheet.\n\n### How it works\n1. You start it by hand with the **Run** trigger.\n2. The workflow reads your sheet and matches its columns to the certificate template.\n3. It sends all rows to Docspout as one batch.\n4. Docspout renders one PDF per row and resumes if anything restarts. Download them from **Renders** in the Docspout dashboard.\n\n### Setup\n1. In Docspout, open a **Certificate** starter, click **Publish**, and copy its template id (`tpl_...`).\n2. Paste it over `tpl_REPLACE_ME` in the **Start the batch** node.\n3. Credentials → New → **Header Auth**: name `Authorization`, value `Bearer sk_test_...` (a test key while you try it; switch to a live key after). Call it `Docspout API key` and select it in **Start the batch**.\n4. Connect Google Sheets and paste your sheet's URL into **Read the sheet** (tab `Sheet1`). Header row: `Name, Course, Date, Instructor, Verify URL`. Write dates like `2026-11-15` and start each Verify URL with `https://`.\n\n### Customization\nChange the design in the template. Add `webhook_url` to the request body to hear when the batch finishes.\n\n**Limits.** Docspout renders from a template made in its block editor and does not take raw HTML. The free plan is 100 PDFs a month and 50 rows per batch. Test keys watermark the PDF. Each new run starts a new batch.",
+        "height": 620,
+        "width": 640,
+        "color": 1
+      },
+      "id": "note",
+      "name": "Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -740,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Read the sheet\nStart by hand and load every row.",
+        "height": 380,
+        "width": 440,
+        "color": 7
+      },
+      "id": "note-section-1",
+      "name": "Section: read",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Make the certificates\nShape the rows, then send them to Docspout as one batch.",
+        "height": 380,
+        "width": 440,
+        "color": 7
+      },
+      "id": "note-section-2",
+      "name": "Section: batch",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        460,
+        -180
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "manual",
+      "name": "Run",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Sheet1"
+        },
+        "options": {}
+      },
+      "id": "sheets",
+      "name": "Read the sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// One row per sheet line. Headers can be Name, Course, Date, Instructor, Verify URL or name, course, date, instructor, verify_url.\nreturn [{ json: { rows: $input.all().map((item) => ({\n  name: item.json['Name'] ?? item.json['name'],\n  course: item.json['Course'] ?? item.json['course'],\n  date: item.json['Date'] ?? item.json['date'],\n  instructor: item.json['Instructor'] ?? item.json['instructor'],\n  verify_url: item.json['Verify URL'] ?? item.json['verify_url'],\n})) } }];"
+      },
+      "id": "code",
+      "name": "Build batch rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://docspout.com/v1/batches",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $execution.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ template: 'tpl_REPLACE_ME', rows: $json.rows }) }}",
+        "options": {}
+      },
+      "id": "start-the-batch",
+      "name": "Start the batch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        740,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Docspout API key"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run": {
+      "main": [
+        [
+          {
+            "node": "Read the sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the sheet": {
+      "main": [
+        [
+          {
+            "node": "Build batch rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build batch rows": {
+      "main": [
+        [
+          {
+            "node": "Start the batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
