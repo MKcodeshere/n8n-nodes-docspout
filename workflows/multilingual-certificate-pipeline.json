@@ -1,0 +1,552 @@
+{
+  "name": "Docspout: Multilingual certificate PDF generator (English, Arabic RTL, Tamil) with Drive & Gmail",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Multilingual course certificate PDF pipeline (English, Arabic RTL, Tamil & more)\nBuilt for academies, bootcamps, HR teams, and event organizers issuing landscape certificates with QR verification codes in Latin, Arabic RTL, Tamil, Hindi, or CJK scripts without tofu boxes or broken shaping.\n\n### How it works\n1. **Course completion submitted** (Form Trigger) captures graduate name (in any script), email, course title, preferred language, completion date, and instructor.\n2. **Validate graduate details** checks that both name and email are present. Incomplete rows route to a **Slack ops alert** instead of failing silently.\n3. **Route language & build payload** (Code) maps the selected language to the matching Docspout template id, generates a unique certificate id and verification URL, and creates a deterministic `Idempotency-Key` (7 days) so duplicate submissions never double-bill.\n4. **Render certificate PDF** calls Docspout (`POST https://docspout.com/v1/renders`) to compile the landscape PDF with embedded fonts and QR code.\n5. **Deliver, Archive & Register**: **Gmail** emails the PDF certificate to the graduate while **Google Drive** saves an archival copy, **Google Sheets** logs the graduate in your verification registry, and **Slack** posts confirmation.\n\n### Setup\n1. Create a free Docspout account (100 PDFs/month, no card), open the **Certificate** starter, click **Publish**, and copy its template id (`tpl_...`).\n2. Optional: duplicate that template for Arabic RTL (set page language to `ar`) or Tamil/Hindi variants and paste those template ids inside **Route language & build payload**.\n3. Replace `tpl_REPLACE_ME` with your default Certificate template id.\n4. Create a **Header Auth** credential named `Docspout API key` (`Authorization` = `Bearer sk_test_...` while testing; switch to `sk_live_...` for production).\n5. Connect **Gmail**, **Google Drive**, **Google Sheets**, and **Slack**, then replace `YOUR_CERTIFICATES_FOLDER_ID`, `YOUR_REGISTRY_SHEET_ID`, and `#training-ops`.\n\n### Customization\nSwap the Form Trigger for a Google Sheets Trigger, Typeform, Teachable, or LMS webhook to issue certificates automatically when a student finishes a course.",
+        "height": 740,
+        "width": 680,
+        "color": 1
+      },
+      "id": "note-overview",
+      "name": "Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -800,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Watch the 60-second walkthrough\n@[youtube](2atEdoI6Ozo)",
+        "height": 340,
+        "width": 520,
+        "color": 4
+      },
+      "id": "note-video",
+      "name": "Video walkthrough",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -800,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 1. Intake & Guard\nCapture graduate completion details and catch missing email or name before rendering.",
+        "height": 580,
+        "width": 540,
+        "color": 7
+      },
+      "id": "note-section-1",
+      "name": "Section: intake",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Language Routing & Render\nMap English, Arabic RTL, or Tamil templates, generate verification QR URL, and render PDF via Docspout.",
+        "height": 420,
+        "width": 620,
+        "color": 7
+      },
+      "id": "note-section-2",
+      "name": "Section: render",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        520,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Deliver, Archive & Verify Registry\nEmail graduate, store PDF in Google Drive, log certificate ID to Sheets, and post to Slack.",
+        "height": 580,
+        "width": 1000,
+        "color": 7
+      },
+      "id": "note-section-3",
+      "name": "Section: deliver",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1180,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "formTitle": "Issue Course Completion Certificate",
+        "formDescription": "Submit graduate details in English, Arabic, Tamil, Hindi, or Spanish to generate and email a verified PDF certificate.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Graduate Name",
+              "placeholder": "Priya Sharma / முத்துக்குமரன் / سارة الأحمد",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Graduate Email",
+              "fieldType": "email",
+              "placeholder": "graduate@example.com",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Course Title",
+              "placeholder": "Automation with n8n, Level 2",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Language",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "English"
+                  },
+                  {
+                    "option": "Arabic (RTL)"
+                  },
+                  {
+                    "option": "Tamil"
+                  },
+                  {
+                    "option": "Hindi"
+                  },
+                  {
+                    "option": "Spanish"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Completion Date",
+              "placeholder": "2026-12-09"
+            },
+            {
+              "fieldLabel": "Instructor",
+              "placeholder": "Dr. Lena Vogel",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "form-trigger",
+      "name": "Course completion submitted",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "docspout-multilingual-cert"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-name",
+              "leftValue": "={{ $json['Graduate Name'] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "has-email",
+              "leftValue": "={{ $json['Graduate Email'] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "validate-graduate",
+      "name": "Validate graduate details",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#training-ops"
+        },
+        "text": "={{ `Skipped certificate issuance: missing graduate name or email for course ${$json['Course Title'] ?? 'unknown'}.` }}",
+        "otherOptions": {}
+      },
+      "id": "slack-invalid",
+      "name": "Alert ops: missing details",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        220
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Map language selection to the matching Docspout template ID and build deterministic verify URL + idempotency key.\nconst DEFAULT_TEMPLATE = 'tpl_REPLACE_ME';\nconst TEMPLATE_BY_LANG = {\n  'English': DEFAULT_TEMPLATE,\n  'Arabic (RTL)': DEFAULT_TEMPLATE, // Optional: replace with your RTL Arabic Certificate template ID\n  'Tamil': DEFAULT_TEMPLATE,        // Optional: replace with your Tamil Certificate template ID\n  'Hindi': DEFAULT_TEMPLATE,\n  'Spanish': DEFAULT_TEMPLATE,\n};\n\nconst hashHex = (input) => {\n  let h = 2166136261;\n  for (let i = 0; i < input.length; i++) {\n    h ^= input.charCodeAt(i);\n    h = Math.imul(h, 16777619);\n  }\n  return (h >>> 0).toString(16).padStart(8, '0').toUpperCase();\n};\n\nreturn $input.all().map((item) => {\n  const raw = item.json ?? {};\n  const name = String(raw['Graduate Name'] ?? raw.name ?? '').trim();\n  const email = String(raw['Graduate Email'] ?? raw.email ?? '').trim().toLowerCase();\n  const course = String(raw['Course Title'] ?? raw.course ?? 'Course Completion').trim();\n  const language = String(raw['Language'] ?? raw.language ?? 'English').trim();\n  const date = String(raw['Completion Date'] ?? raw.date ?? new Date().toISOString().slice(0, 10)).trim();\n  const instructor = String(raw['Instructor'] ?? raw.instructor ?? 'Lead Instructor').trim();\n  const certCode = `CRT-${date.slice(0, 4)}-${hashHex(`${email}|${course}|${date}`)}`;\n  const verifyUrl = raw['Verify URL'] ?? raw.verify_url ?? `https://verify.example.com/cert/${certCode}`;\n  const template = TEMPLATE_BY_LANG[language] || DEFAULT_TEMPLATE;\n  return {\n    json: {\n      template,\n      certificate_id: certCode,\n      language,\n      email,\n      name,\n      course,\n      date,\n      instructor,\n      verify_url: verifyUrl,\n      idempotency_key: `cert-${certCode.toLowerCase()}`,\n    },\n  };\n});"
+      },
+      "id": "route-language",
+      "name": "Route language & build payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        600,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://docspout.com/v1/renders",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.idempotency_key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ template: $json.template, output: 'pdf', filename: `${$json.certificate_id}.pdf`, data: { name: $json.name, course: $json.course, date: $json.date, instructor: $json.instructor, verify_url: $json.verify_url } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "render-certificate",
+      "name": "Render certificate PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Docspout API key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Route language & build payload').item.json.email }}",
+        "subject": "={{ `Your certificate for ${$('Route language & build payload').item.json.course}` }}",
+        "emailType": "text",
+        "message": "={{ `Congratulations ${$('Route language & build payload').item.json.name},\\n\\nAttached is your PDF completion certificate (${$('Route language & build payload').item.json.certificate_id}) for ${$('Route language & build payload').item.json.course}.\\n\\nVerification link: ${$('Route language & build payload').item.json.verify_url}` }}",
+        "options": {
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "data"
+              }
+            ]
+          }
+        }
+      },
+      "id": "email-certificate",
+      "name": "Email certificate PDF",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1260,
+        -80
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "name": "={{ `${$('Route language & build payload').item.json.certificate_id}.pdf` }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_CERTIFICATES_FOLDER_ID"
+        },
+        "options": {}
+      },
+      "id": "drive-archive",
+      "name": "Archive PDF to Google Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1260,
+        140
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "col-id",
+              "name": "Certificate ID",
+              "value": "={{ $('Route language & build payload').item.json.certificate_id }}",
+              "type": "string"
+            },
+            {
+              "id": "col-name",
+              "name": "Graduate Name",
+              "value": "={{ $('Route language & build payload').item.json.name }}",
+              "type": "string"
+            },
+            {
+              "id": "col-email",
+              "name": "Email",
+              "value": "={{ $('Route language & build payload').item.json.email }}",
+              "type": "string"
+            },
+            {
+              "id": "col-course",
+              "name": "Course",
+              "value": "={{ $('Route language & build payload').item.json.course }}",
+              "type": "string"
+            },
+            {
+              "id": "col-lang",
+              "name": "Language",
+              "value": "={{ $('Route language & build payload').item.json.language }}",
+              "type": "string"
+            },
+            {
+              "id": "col-verify",
+              "name": "Verify URL",
+              "value": "={{ $('Route language & build payload').item.json.verify_url }}",
+              "type": "string"
+            },
+            {
+              "id": "col-drive",
+              "name": "Drive PDF URL",
+              "value": "={{ $json.webViewLink || '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "prepare-registry-row",
+      "name": "Prepare registry row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1520,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_REGISTRY_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Certificates"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "log-registry-sheet",
+      "name": "Log graduate to Registry Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1760,
+        140
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#training-ops"
+        },
+        "text": "={{ `Issued ${$('Prepare registry row').item.json['Certificate ID']} (${$('Prepare registry row').item.json.Language}) for ${$('Prepare registry row').item.json['Graduate Name']} (${$('Prepare registry row').item.json.Course}). Archive: ${$('Prepare registry row').item.json['Drive PDF URL']}` }}",
+        "otherOptions": {}
+      },
+      "id": "slack-confirm",
+      "name": "Notify Slack: certificate issued",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2000,
+        140
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": "Slack account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Course completion submitted": {
+      "main": [
+        [
+          {
+            "node": "Validate graduate details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate graduate details": {
+      "main": [
+        [
+          {
+            "node": "Route language & build payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert ops: missing details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route language & build payload": {
+      "main": [
+        [
+          {
+            "node": "Render certificate PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render certificate PDF": {
+      "main": [
+        [
+          {
+            "node": "Email certificate PDF",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Archive PDF to Google Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Archive PDF to Google Drive": {
+      "main": [
+        [
+          {
+            "node": "Prepare registry row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare registry row": {
+      "main": [
+        [
+          {
+            "node": "Log graduate to Registry Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log graduate to Registry Sheet": {
+      "main": [
+        [
+          {
+            "node": "Notify Slack: certificate issued",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
