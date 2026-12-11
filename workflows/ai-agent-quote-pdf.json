@@ -79,7 +79,7 @@
             {
               "fieldLabel": "Client Email",
               "fieldType": "email",
-              "placeholder": "alex@lumenlabs.io",
+              "placeholder": "client@example.com",
               "requiredField": true
             },
             {
