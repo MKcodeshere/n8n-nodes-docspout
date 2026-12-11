@@ -1,11 +1,11 @@
 {
-  "name": "Docspout: AI Agent sales quote PDF, Gmail delivery, Drive archive & CRM Sheet",
+  "name": "AI Agent sales quote PDF pipeline with approval routing, Gmail, Drive & CRM Sheet",
   "nodes": [
     {
       "parameters": {
-        "content": "## AI Agent sales quote to PDF, Gmail, Google Drive & CRM Sheet\nBuilt for agencies, consultants, and SaaS sales teams who want an AI Agent to scope incoming project inquiries while keeping quote math and PDF layout 100% deterministic.\n\n### How it works\n1. **Client quote request** (Form Trigger) captures prospect name, email, company, project brief, budget range, and timeline.\n2. **Validate inquiry** checks that an email and project brief are present. Incomplete submissions route to a **Slack sales ops alert**.\n3. **Draft proposal items (AI Agent)** uses **OpenAI Chat Model** and a **Quote JSON Schema Parser** to turn the freeform brief into structured proposal line items, summary, and payment terms.\n4. **Calculate deterministic total** (Code) validates every numeric line item and sums the total in JavaScript so an LLM never makes arithmetic errors, then generates the quote number and idempotency key.\n5. **Render quote PDF** calls Docspout (`POST https://docspout.com/v1/renders`) with `Idempotency-Key` (7 days) and returns a clean multi-page PDF without HTML or headless Chrome.\n6. **Deliver, Archive & Log**: **Gmail** emails the PDF quote to the prospect while **Google Drive** archives a copy, **Google Sheets** logs the quote in your CRM sheet, and **Slack** notifies `#sales`.\n\n### Setup\n1. Create a free Docspout account (100 PDFs/month, no card), open the **Quote** starter (or **Quotation (Arabic and English)** for RTL), click **Publish**, and copy its template id (`tpl_...`).\n2. In **Render quote PDF**, replace `tpl_REPLACE_ME` with your template id.\n3. Create a **Header Auth** credential named `Docspout API key` (`Authorization` = `Bearer sk_test_...` while testing; switch to `sk_live_...` for production).\n4. Connect **OpenAI**, **Gmail**, **Google Drive**, **Google Sheets**, and **Slack**, then replace `YOUR_QUOTES_FOLDER_ID`, `YOUR_CRM_SHEET_ID`, and `#sales`.\n\n### Customization\nSwap the Form Trigger for a Typeform, HubSpot, or Webhook trigger, or swap OpenAI for Anthropic Claude or Gemini. Edit branding, currency, and language directly in Docspout's block editor without changing this workflow.",
-        "height": 740,
-        "width": 680,
+        "content": "## AI Agent sales quote PDF pipeline with approval routing\nBuilt for agencies, consultancies, and B2B sales teams who want an AI Agent to scope incoming client inquiries, calculate exact totals in code, compile a branded multi-page PDF, and route high-value quotes for human sign-off before emailing.\n\n### How it works\n1. **Intake & Validation**: **Client quote request** (Form Trigger) captures client name, email, project brief, and timeline. **Validate inquiry** routes incomplete submissions to `#sales-ops` in Slack.\n2. **Central Config**: **Config: template & destinations** stores your Docspout template ID, Google Drive folder ID, Google Sheet ID, and approval threshold (default `5000`) in one Set node.\n3. **AI Scoping + Deterministic Math**: **Draft proposal items (AI Agent)** uses **OpenAI Chat Model** and **Quote JSON Schema Parser** to break the brief into structured deliverables, summary, and terms. **Calculate deterministic total** validates numbers and computes the exact sum in JavaScript so the LLM never does arithmetic.\n4. **Render PDF**: **Render quote PDF** calls Docspout (`POST https://docspout.com/v1/renders`) with `Idempotency-Key` (7 days) and outputs the compiled PDF in binary `data`.\n5. **Approval Gate & Delivery**: **High-value quote?** preserves the PDF binary and checks whether `total >= approval_threshold`:\n   - **At or above threshold (True)**: Skips auto-email, archives the PDF in Google Drive, logs `Pending Approval` in Google Sheets, and alerts `#sales-approvals` with the Drive link for manager review.\n   - **Under threshold (False)**: Emails the PDF directly to the prospect via Gmail while archiving a copy in Google Drive in parallel, then logs `Sent` in Google Sheets and notifies `#sales`.\n\n### Setup\n1. Create a free Docspout account (100 PDFs/month, no card), open the **Quote** starter (or **Quotation (Arabic and English)** for RTL), click **Publish**, and copy its template ID (`tpl_...`).\n2. Open **Config: template & destinations** and replace `tpl_REPLACE_ME`, `YOUR_QUOTES_FOLDER_ID`, `YOUR_CRM_SHEET_ID`, and `approval_threshold`.\n3. Create a **Header Auth** credential named `Docspout API key` (`Authorization` = `Bearer sk_test_...` while testing; switch to `sk_live_...` for production) and select it in **Render quote PDF**.\n4. Connect **OpenAI**, **Gmail**, **Google Drive**, **Google Sheets**, and **Slack** credentials.\n\n### Limitations & customization\nDocspout compiles visual block templates (not raw HTML/CSS). Test keys add a watermark and do not use live quota. Swap the Form Trigger for Typeform, HubSpot, or a Webhook, or swap OpenAI for Anthropic Claude or Gemini.",
+        "height": 800,
+        "width": 700,
         "color": 1
       },
       "id": "note-overview",
@@ -13,35 +13,19 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -800,
+        -820,
         -260
       ]
     },
     {
       "parameters": {
-        "content": "## Watch the 60-second walkthrough\n@[youtube](2atEdoI6Ozo)",
-        "height": 340,
-        "width": 520,
-        "color": 4
-      },
-      "id": "note-video",
-      "name": "Video walkthrough",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        -800,
-        520
-      ]
-    },
-    {
-      "parameters": {
-        "content": "## 1. Intake & Validation\nCapture client inquiry from the hosted n8n form and alert sales ops if required fields are missing.",
+        "content": "## 1. Intake, Validation & Config\nCapture inquiry, guard against missing email/brief, and keep all IDs + approval threshold in one Set node.",
         "height": 580,
-        "width": 540,
+        "width": 780,
         "color": 7
       },
       "id": "note-section-1",
-      "name": "Section: intake",
+      "name": "Section: intake & config",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
@@ -51,40 +35,40 @@
     },
     {
       "parameters": {
-        "content": "## 2. AI Scoping + Deterministic Math\nThe AI Agent drafts structured line items; JavaScript computes exact totals so the LLM never does invoice math.",
+        "content": "## 2. AI Scoping + Deterministic Math + PDF Render\nThe AI Agent drafts structured deliverables; JavaScript calculates exact totals; Docspout compiles the PDF binary.",
         "height": 680,
-        "width": 660,
+        "width": 940,
         "color": 7
       },
       "id": "note-section-2",
-      "name": "Section: ai-scoping",
+      "name": "Section: ai & pdf",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        520,
+        760,
         -220
       ]
     },
     {
       "parameters": {
-        "content": "## 3. Render PDF, Deliver & Log to CRM\nCompile the PDF with Docspout, email prospect, archive to Drive, log to Sheets, and notify Slack.",
-        "height": 580,
-        "width": 1200,
+        "content": "## 3. Approval Gate, Delivery & CRM Logging\nQuotes >= threshold go to Drive + Slack for human sign-off. Quotes under threshold auto-email + archive + log to Sheets.",
+        "height": 760,
+        "width": 1340,
         "color": 7
       },
       "id": "note-section-3",
-      "name": "Section: deliver",
+      "name": "Section: approval & delivery",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1220,
-        -220
+        1740,
+        -260
       ]
     },
     {
       "parameters": {
         "formTitle": "Request a Project Quote",
-        "formDescription": "Share your project scope and receive a scoped PDF proposal in under a minute.",
+        "formDescription": "Share your project scope and receive a structured PDF proposal.",
         "formFields": {
           "values": [
             {
@@ -175,7 +159,7 @@
         "otherOptions": {}
       },
       "id": "slack-invalid",
-      "name": "Alert sales: incomplete brief",
+      "name": "Alert ops: incomplete brief",
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
       "position": [
@@ -191,6 +175,48 @@
     },
     {
       "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-template",
+              "name": "docspout_template_id",
+              "value": "tpl_REPLACE_ME",
+              "type": "string"
+            },
+            {
+              "id": "cfg-drive",
+              "name": "drive_folder_id",
+              "value": "YOUR_QUOTES_FOLDER_ID",
+              "type": "string"
+            },
+            {
+              "id": "cfg-sheet",
+              "name": "crm_sheet_id",
+              "value": "YOUR_CRM_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "cfg-threshold",
+              "name": "approval_threshold",
+              "value": 5000,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "config-node",
+      "name": "Config: template & destinations",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
         "promptType": "define",
         "text": "={{ `Client: ${$json['Client Name']}\\nTimeline: ${$json['Target Timeline'] || 'Standard (2-3 weeks)'}\\nProject brief:\\n${$json['Project Brief']}` }}",
         "hasOutputParser": true,
@@ -203,7 +229,7 @@
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 1.7,
       "position": [
-        620,
+        860,
         0
       ]
     },
@@ -223,7 +249,7 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
       "typeVersion": 1.2,
       "position": [
-        580,
+        820,
         240
       ],
       "credentials": {
@@ -243,20 +269,20 @@
       "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
       "typeVersion": 1.2,
       "position": [
-        820,
+        1060,
         240
       ]
     },
     {
       "parameters": {
-        "jsCode": "// Compute deterministic quote math in JavaScript so the LLM never sums totals.\nconst items = $input.all().map((item, idx) => {\n  const raw = item.json ?? {};\n  const ai = (raw.output && typeof raw.output === 'object') ? raw.output : raw;\n  const client = raw['Client Name'] ?? raw.client ?? 'Prospective Client';\n  const clientEmail = raw['Client Email'] ?? raw.clientEmail ?? '';\n  const parsedItems = (Array.isArray(ai.items) && ai.items.length ? ai.items : [{ name: 'Discovery & Architecture', price: 950 }])\n    .map((line) => ({\n      name: String(line.name ?? 'Service item').trim(),\n      price: Math.max(0, Math.round(Number(line.price ?? 0) * 100) / 100),\n    }));\n  const total = Math.round(parsedItems.reduce((sum, line) => sum + line.price, 0) * 100) / 100;\n  const today = (raw.date && typeof raw.date === 'string') ? raw.date : new Date().toISOString().slice(0, 10);\n  const slug = String(client).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 18) || 'client';\n  const number = raw.number ?? `Q-${today.replace(/-/g, '')}-${String(idx + 1).padStart(2, '0')}`;\n  return {\n    json: {\n      number,\n      client,\n      client_email: clientEmail,\n      date: today,\n      summary: String(ai.summary ?? 'Scoped implementation proposal based on your project brief.').trim(),\n      items: parsedItems,\n      total,\n      terms: String(ai.terms ?? '50% upfront, 50% on delivery. Valid for 30 days.').trim(),\n      idempotency_key: raw.idempotency_key ?? `quote-${slug}-${today}-${total}`,\n    },\n  };\n});\nreturn items;"
+        "jsCode": "// Compute deterministic quote math in JavaScript so the LLM never sums totals.\nreturn $input.all().map((item, idx) => {\n  const raw = item.json ?? {};\n  const ai = (raw.output && typeof raw.output === 'object') ? raw.output : raw;\n  const client = raw['Client Name'] ?? raw.client ?? 'Prospective Client';\n  const clientEmail = raw['Client Email'] ?? raw.clientEmail ?? '';\n  const template = raw.docspout_template_id ?? 'tpl_REPLACE_ME';\n  const approvalThreshold = Number(raw.approval_threshold ?? 5000);\n  const parsedItems = (Array.isArray(ai.items) && ai.items.length ? ai.items : [{ name: 'Discovery & Architecture', price: 950 }])\n    .map((line) => ({\n      name: String(line.name ?? 'Service item').trim(),\n      price: Math.max(0, Math.round(Number(line.price ?? 0) * 100) / 100),\n    }));\n  const total = Math.round(parsedItems.reduce((sum, line) => sum + line.price, 0) * 100) / 100;\n  const today = (raw.date && typeof raw.date === 'string') ? raw.date : new Date().toISOString().slice(0, 10);\n  const slug = String(client).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 18) || 'client';\n  const number = raw.number ?? `Q-${today.replace(/-/g, '')}-${String(idx + 1).padStart(2, '0')}`;\n  return {\n    json: {\n      template,\n      number,\n      client,\n      client_email: clientEmail,\n      date: today,\n      summary: String(ai.summary ?? 'Scoped implementation proposal based on your project brief.').trim(),\n      items: parsedItems,\n      total,\n      approval_threshold: approvalThreshold,\n      needs_approval: total >= approvalThreshold,\n      terms: String(ai.terms ?? '50% upfront, 50% on delivery. Valid for 30 days.').trim(),\n      idempotency_key: raw.idempotency_key ?? `quote-${slug}-${today}-${total}`,\n    },\n  };\n});"
       },
       "id": "calc-totals",
       "name": "Calculate deterministic total",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        960,
+        1180,
         0
       ]
     },
@@ -277,7 +303,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ template: 'tpl_REPLACE_ME', output: 'pdf', filename: `${$json.number}.pdf`, data: { number: $json.number, client: $json.client, date: $json.date, summary: $json.summary, items: $json.items, total: $json.total, terms: $json.terms } }) }}",
+        "jsonBody": "={{ JSON.stringify({ template: $json.template, output: 'pdf', filename: `${$json.number}.pdf`, data: { number: $json.number, client: $json.client, date: $json.date, summary: $json.summary, items: $json.items, total: $json.total, terms: $json.terms } }) }}",
         "options": {
           "response": {
             "response": {
@@ -291,13 +317,161 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1300,
+        1460,
         0
       ],
       "credentials": {
         "httpHeaderAuth": {
           "id": "",
           "name": "Docspout API key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "needs-approval",
+              "leftValue": "={{ $('Calculate deterministic total').item.json.needs_approval }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "approval-gate",
+      "name": "High-value quote?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1820,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "name": "={{ `${$('Calculate deterministic total').item.json.number}-PENDING.pdf` }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config: template & destinations').item.json.drive_folder_id }}"
+        },
+        "options": {}
+      },
+      "id": "drive-draft",
+      "name": "Archive draft PDF to Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2080,
+        -140
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "p-number",
+              "name": "Quote Number",
+              "value": "={{ $('Calculate deterministic total').item.json.number }}",
+              "type": "string"
+            },
+            {
+              "id": "p-date",
+              "name": "Date",
+              "value": "={{ $('Calculate deterministic total').item.json.date }}",
+              "type": "string"
+            },
+            {
+              "id": "p-client",
+              "name": "Client",
+              "value": "={{ $('Calculate deterministic total').item.json.client }}",
+              "type": "string"
+            },
+            {
+              "id": "p-email",
+              "name": "Email",
+              "value": "={{ $('Calculate deterministic total').item.json.client_email }}",
+              "type": "string"
+            },
+            {
+              "id": "p-total",
+              "name": "Total EUR",
+              "value": "={{ $('Calculate deterministic total').item.json.total }}",
+              "type": "number"
+            },
+            {
+              "id": "p-status",
+              "name": "Status",
+              "value": "Pending Approval",
+              "type": "string"
+            },
+            {
+              "id": "p-drive",
+              "name": "Drive PDF URL",
+              "value": "={{ $json.webViewLink || '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "prepare-pending-row",
+      "name": "Mark pending approval",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2340,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#sales-approvals"
+        },
+        "text": "={{ `Approval needed: Quote ${$json['Quote Number']} for ${$json.Client} totals EUR ${$json['Total EUR']} (above threshold). Review PDF before emailing: ${$json['Drive PDF URL']}` }}",
+        "otherOptions": {}
+      },
+      "id": "slack-approval",
+      "name": "Request manager approval in Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2600,
+        -140
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": "Slack account"
         }
       }
     },
@@ -322,8 +496,8 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        1580,
-        -80
+        2080,
+        100
       ],
       "credentials": {
         "gmailOAuth2": {
@@ -343,17 +517,17 @@
         "folderId": {
           "__rl": true,
           "mode": "id",
-          "value": "YOUR_QUOTES_FOLDER_ID"
+          "value": "={{ $('Config: template & destinations').item.json.drive_folder_id }}"
         },
         "options": {}
       },
-      "id": "drive-archive",
-      "name": "Archive PDF to Google Drive",
+      "id": "drive-sent",
+      "name": "Archive sent PDF to Drive",
       "type": "n8n-nodes-base.googleDrive",
       "typeVersion": 3,
       "position": [
-        1580,
-        140
+        2080,
+        300
       ],
       "credentials": {
         "googleDriveOAuth2Api": {
@@ -367,37 +541,43 @@
         "assignments": {
           "assignments": [
             {
-              "id": "col-number",
+              "id": "s-number",
               "name": "Quote Number",
               "value": "={{ $('Calculate deterministic total').item.json.number }}",
               "type": "string"
             },
             {
-              "id": "col-date",
+              "id": "s-date",
               "name": "Date",
               "value": "={{ $('Calculate deterministic total').item.json.date }}",
               "type": "string"
             },
             {
-              "id": "col-client",
+              "id": "s-client",
               "name": "Client",
               "value": "={{ $('Calculate deterministic total').item.json.client }}",
               "type": "string"
             },
             {
-              "id": "col-email",
+              "id": "s-email",
               "name": "Email",
               "value": "={{ $('Calculate deterministic total').item.json.client_email }}",
               "type": "string"
             },
             {
-              "id": "col-total",
+              "id": "s-total",
               "name": "Total EUR",
               "value": "={{ $('Calculate deterministic total').item.json.total }}",
               "type": "number"
             },
             {
-              "id": "col-drive",
+              "id": "s-status",
+              "name": "Status",
+              "value": "Sent",
+              "type": "string"
+            },
+            {
+              "id": "s-drive",
               "name": "Drive PDF URL",
               "value": "={{ $json.webViewLink || '' }}",
               "type": "string"
@@ -406,14 +586,40 @@
         },
         "options": {}
       },
-      "id": "prepare-crm-row",
-      "name": "Prepare CRM row",
+      "id": "prepare-sent-row",
+      "name": "Mark sent",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1840,
-        140
+        2340,
+        300
       ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#sales"
+        },
+        "text": "={{ `Quote ${$json['Quote Number']} auto-sent to ${$json.Client} (${$json.Email}) for EUR ${$json['Total EUR']}. Archive: ${$json['Drive PDF URL']}` }}",
+        "otherOptions": {}
+      },
+      "id": "slack-sent",
+      "name": "Notify Slack: quote sent",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        2600,
+        300
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": "Slack account"
+        }
+      }
     },
     {
       "parameters": {
@@ -421,7 +627,7 @@
         "documentId": {
           "__rl": true,
           "mode": "id",
-          "value": "YOUR_CRM_SHEET_ID"
+          "value": "={{ $('Config: template & destinations').item.json.crm_sheet_id }}"
         },
         "sheetName": {
           "__rl": true,
@@ -439,39 +645,13 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        2080,
-        140
+        2860,
+        80
       ],
       "credentials": {
         "googleSheetsOAuth2Api": {
           "id": "",
           "name": "Google Sheets account"
-        }
-      }
-    },
-    {
-      "parameters": {
-        "select": "channel",
-        "channelId": {
-          "__rl": true,
-          "mode": "name",
-          "value": "#sales"
-        },
-        "text": "={{ `Quote ${$('Prepare CRM row').item.json['Quote Number']} sent to ${$('Prepare CRM row').item.json.Client} (${$('Prepare CRM row').item.json.Email}) for EUR ${$('Prepare CRM row').item.json['Total EUR']}. Archive: ${$('Prepare CRM row').item.json['Drive PDF URL']}` }}",
-        "otherOptions": {}
-      },
-      "id": "slack-confirm",
-      "name": "Notify Slack: quote sent",
-      "type": "n8n-nodes-base.slack",
-      "typeVersion": 2.2,
-      "position": [
-        2320,
-        140
-      ],
-      "credentials": {
-        "slackApi": {
-          "id": "",
-          "name": "Slack account"
         }
       }
     }
@@ -492,14 +672,25 @@
       "main": [
         [
           {
-            "node": "Draft proposal items (AI Agent)",
+            "node": "Config: template & destinations",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Alert sales: incomplete brief",
+            "node": "Alert ops: incomplete brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config: template & destinations": {
+      "main": [
+        [
+          {
+            "node": "Draft proposal items (AI Agent)",
             "type": "main",
             "index": 0
           }
@@ -554,32 +745,55 @@
       "main": [
         [
           {
+            "node": "High-value quote?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High-value quote?": {
+      "main": [
+        [
+          {
+            "node": "Archive draft PDF to Drive",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
             "node": "Email quote PDF",
             "type": "main",
             "index": 0
           },
           {
-            "node": "Archive PDF to Google Drive",
+            "node": "Archive sent PDF to Drive",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Archive PDF to Google Drive": {
+    "Archive draft PDF to Drive": {
       "main": [
         [
           {
-            "node": "Prepare CRM row",
+            "node": "Mark pending approval",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Prepare CRM row": {
+    "Mark pending approval": {
       "main": [
         [
+          {
+            "node": "Request manager approval in Slack",
+            "type": "main",
+            "index": 0
+          },
           {
             "node": "Log quote to CRM Sheet",
             "type": "main",
@@ -588,11 +802,27 @@
         ]
       ]
     },
-    "Log quote to CRM Sheet": {
+    "Archive sent PDF to Drive": {
+      "main": [
+        [
+          {
+            "node": "Mark sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark sent": {
       "main": [
         [
           {
             "node": "Notify Slack: quote sent",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log quote to CRM Sheet",
             "type": "main",
             "index": 0
           }
