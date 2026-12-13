@@ -227,7 +227,7 @@
       "id": "ai-agent",
       "name": "Draft proposal items (AI Agent)",
       "type": "@n8n/n8n-nodes-langchain.agent",
-      "typeVersion": 1.7,
+      "typeVersion": 3.1,
       "position": [
         860,
         0
@@ -247,7 +247,7 @@
       "id": "openai-chat",
       "name": "OpenAI Chat Model",
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
-      "typeVersion": 1.2,
+      "typeVersion": 1.3,
       "position": [
         820,
         240
@@ -267,7 +267,7 @@
       "id": "output-parser",
       "name": "Quote JSON Schema Parser",
       "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
-      "typeVersion": 1.2,
+      "typeVersion": 1.3,
       "position": [
         1060,
         240
