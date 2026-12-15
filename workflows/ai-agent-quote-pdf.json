@@ -1,11 +1,11 @@
 {
-  "name": "AI Agent sales quote PDF pipeline with approval routing, Gmail, Drive & CRM Sheet",
+  "name": "AI Agent sales quote PDF pipeline with manager approval, revision loop, Drive & CRM Sheet",
   "nodes": [
     {
       "parameters": {
-        "content": "## AI Agent sales quote PDF pipeline with approval routing\nBuilt for agencies, consultancies, and B2B sales teams who want an AI Agent to scope incoming client inquiries, calculate exact totals in code, compile a branded multi-page PDF, and route high-value quotes for human sign-off before emailing.\n\n### How it works\n1. **Intake & Validation**: **Client quote request** (Form Trigger) captures client name, email, project brief, and timeline. **Validate inquiry** routes incomplete submissions to `#sales-ops` in Slack.\n2. **Central Config**: **Config: template & destinations** stores your Docspout template ID, Google Drive folder ID, Google Sheet ID, and approval threshold (default `5000`) in one Set node.\n3. **AI Scoping + Deterministic Math**: **Draft proposal items (AI Agent)** uses **OpenAI Chat Model** and **Quote JSON Schema Parser** to break the brief into structured deliverables, summary, and terms. **Calculate deterministic total** validates numbers and computes the exact sum in JavaScript so the LLM never does arithmetic.\n4. **Render PDF**: **Render quote PDF** calls Docspout (`POST https://docspout.com/v1/renders`) with `Idempotency-Key` (7 days) and outputs the compiled PDF in binary `data`.\n5. **Approval Gate & Delivery**: **High-value quote?** preserves the PDF binary and checks whether `total >= approval_threshold`:\n   - **At or above threshold (True)**: Skips auto-email, archives the PDF in Google Drive, logs `Pending Approval` in Google Sheets, and alerts `#sales-approvals` with the Drive link for manager review.\n   - **Under threshold (False)**: Emails the PDF directly to the prospect via Gmail while archiving a copy in Google Drive in parallel, then logs `Sent` in Google Sheets and notifies `#sales`.\n\n### Setup\n1. Create a free Docspout account (100 PDFs/month, no card), open the **Quote** starter (or **Quotation (Arabic and English)** for RTL), click **Publish**, and copy its template ID (`tpl_...`).\n2. Open **Config: template & destinations** and replace `tpl_REPLACE_ME`, `YOUR_QUOTES_FOLDER_ID`, `YOUR_CRM_SHEET_ID`, and `approval_threshold`.\n3. Create a **Header Auth** credential named `Docspout API key` (`Authorization` = `Bearer sk_test_...` while testing; switch to `sk_live_...` for production) and select it in **Render quote PDF**.\n4. Connect **OpenAI**, **Gmail**, **Google Drive**, **Google Sheets**, and **Slack** credentials.\n\n### Limitations & customization\nDocspout compiles visual block templates (not raw HTML/CSS). Test keys add a watermark and do not use live quota. Swap the Form Trigger for Typeform, HubSpot, or a Webhook, or swap OpenAI for Anthropic Claude or Gemini.",
-        "height": 800,
-        "width": 700,
+        "content": "## AI Agent sales quote PDF pipeline with manager approval\nScopes incoming client briefs with an AI Agent, computes exact totals in code, renders PDFs with Docspout, and routes quotes through manager approval, auto-send, and an R2 revision loop.\n\n### What it does & 1-click sample test\n- Click **Test workflow** to run **Test with sample request** (`Northwind Retail`, `client@example.com`, `Rush (5 business days)`) immediately without setting up a form.\n- The sample is a rush request, so it triggers the approval gate and pauses at **Request manager decision** until you submit the Slack form. Choose **Approve** to test delivery, or **Request Changes** to test the R2 revision loop.\n- To test auto-send, change `Target Timeline` to `Standard (2-3 weeks)` and reduce the scope so the total stays under `approval_threshold`.\n- On self-hosted n8n, set `WEBHOOK_URL` to a public URL so the Slack resume links are reachable.\n- This workflow processes 1 quote per execution.\n\n### Approval rules\nA quote requires manager approval when `total >= approval_threshold` (default `5000`) OR `Target Timeline` contains `Rush`, `Urgent`, or `ASAP`. The workflow outputs an explicit `approval_reason` explaining every rule that triggered.\n\n### Where the PDFs land\n- **Drafts and R2 revisions** (`Q-...-DRAFT.pdf`, `Q-...-R2-DRAFT.pdf`) land in `drive_drafts_folder_id` (the Google Drive Draft Quotes folder).\n- **Final approved and auto-sent PDFs** (`Q-...-APPROVED.pdf`) land in `drive_approved_folder_id` (the Google Drive Approved Quotes folder), are emailed to the client via Gmail, and have their `Approved PDF URL` upserted into the **Quotes** CRM Google Sheet.\n- **R2 revisions are terminal**: they notify `#sales-approvals` for manual final sign-off.\n\n### Idempotent replay & wait limits\n- After manager approval, **Retrieve approved PDF (Idempotent)** replays the original Docspout render with the exact same `Idempotency-Key` (valid 7 days), so the PDF binary `data` is restored in milliseconds with zero extra billing.\n- The Slack wait limit is set to 3 days so replays stay inside the 7-day window. If a decision waits longer than 7 days, download the draft PDF from Google Drive instead.\n\n### Docspout access & costs (no native node needed)\n- Uses the standard n8n **HTTP Request** node, so it works on n8n Cloud and self-hosted n8n without waiting for a community node.\n- Free signup at `https://docspout.com` (no credit card required).\n- Create an n8n **Header Auth** credential named `Docspout API key` with Header Name `Authorization` and Value `Bearer sk_test_...` for free unlimited watermarked testing. Switch to `Bearer sk_live_...` for production.\n- Pricing: **100 live PDFs/month free forever**. The Starter plan is **$15/month for 3,000 PDFs** (150% soft cap, no overage fees).\n- Honest limitation: Docspout renders visual block templates, not raw HTML/CSS.\n\n### Setup checklist\n1. Open the **Quote** starter in Docspout, click **Publish**, copy its template ID (`tpl_...`), and replace `tpl_REPLACE_ME` in **Config: template, folders & approval rules**.\n2. Replace `YOUR_DRAFT_QUOTES_FOLDER_ID`, `YOUR_APPROVED_QUOTES_FOLDER_ID`, and `YOUR_CRM_SHEET_ID`.\n3. Connect credentials for Docspout, OpenAI, Google Drive, Gmail, Google Sheets, and Slack.\n4. Create a `Quotes` tab in the CRM Google Sheet with these 12 headers: `Quote Number`, `Date`, `Client`, `Client Email`, `Total`, `Currency`, `Status`, `Approval Reason`, `Revision Notes`, `Draft PDF URL`, `Approved PDF URL`, `Updated At`.",
+        "height": 1220,
+        "width": 780,
         "color": 1
       },
       "id": "note-overview",
@@ -13,56 +13,72 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -820,
-        -260
+        -1140,
+        -380
       ]
     },
     {
       "parameters": {
-        "content": "## 1. Intake, Validation & Config\nCapture inquiry, guard against missing email/brief, and keep all IDs + approval threshold in one Set node.",
-        "height": 580,
-        "width": 780,
+        "content": "## 1. Intake, sample request, validation & config\n- **Client quote request**: Form Trigger for live quote submissions.\n- **Test with sample request**: manual trigger for a 1-click sample inquiry.\n- **Validate inquiry**: requires a client email and project brief, otherwise alerts `#sales-ops`.\n- **Config: template, folders & approval rules**: one Set node for the Docspout template ID, Drafts and Approved Drive folder IDs, CRM Sheet ID, approval threshold (`5000`), and currency (`EUR`).",
+        "height": 840,
+        "width": 1060,
         "color": 7
       },
-      "id": "note-section-1",
+      "id": "note-intake",
       "name": "Section: intake & config",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -60,
-        -220
+        -320,
+        -380
       ]
     },
     {
       "parameters": {
-        "content": "## 2. AI Scoping + Deterministic Math + PDF Render\nThe AI Agent drafts structured deliverables; JavaScript calculates exact totals; Docspout compiles the PDF binary.",
-        "height": 680,
-        "width": 940,
+        "content": "## 2. AI scoping + deterministic math + PDF render\n- **Draft proposal items (AI Agent)** drafts 2 to 5 deliverable line items, a short executive summary, and payment terms as strict JSON.\n- **Calculate deterministic total** normalizes prices, sums the exact total in JavaScript, evaluates both approval rules, and builds one canonical `docspout_request` plus content-addressed idempotency key.\n- **Render quote PDF** sends `docspout_request` to `POST https://docspout.com/v1/renders` and stores the PDF binary in `data`.",
+        "height": 840,
+        "width": 960,
         "color": 7
       },
-      "id": "note-section-2",
+      "id": "note-ai-pdf",
       "name": "Section: ai & pdf",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        760,
-        -220
+        780,
+        -380
       ]
     },
     {
       "parameters": {
-        "content": "## 3. Approval Gate, Delivery & CRM Logging\nQuotes >= threshold go to Drive + Slack for human sign-off. Quotes under threshold auto-email + archive + log to Sheets.",
-        "height": 760,
-        "width": 1340,
+        "content": "## 3. Approval gate & delivery\n- **Approval rule**: manager approval is required when `total >= 5000` (or your `approval_threshold`) OR the timeline contains `Rush`, `Urgent`, or `ASAP`.\n- **Needs approval (true)**: the draft PDF (`Q-...-DRAFT.pdf`) lands in the Draft Quotes Drive folder (`drive_drafts_folder_id`), the CRM row is logged first as `Pending Approval` via **Log pending quote to CRM**, and then **Request manager decision** pauses the flow in `#sales-approvals` for up to 3 days.\n- **No approval needed (false)**: the PDF is auto-emailed to the client via Gmail and archived as `Q-...-APPROVED.pdf` in the Approved Quotes Drive folder (`drive_approved_folder_id`) in parallel. The CRM row is logged as `Auto-Sent` and `#sales` is notified.\n- **Route manager decision** sends each manager response to its outcome: Approve, Request Changes, or Expired.",
+        "height": 1720,
+        "width": 1660,
         "color": 7
       },
-      "id": "note-section-3",
+      "id": "note-approval",
       "name": "Section: approval & delivery",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1740,
-        -260
+        1780,
+        -840
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Decision outcomes: Approved, Request Changes, Expired\n- **Approved**: **Retrieve approved PDF (Idempotent)** replays the original Docspout request with the same `Idempotency-Key`, restoring the PDF binary without extra billing. The final PDF is emailed to the client, saved as `Q-...-APPROVED.pdf` in `drive_approved_folder_id`, logged as `Approved & Sent`, and announced in `#sales`.\n- **Request Changes**: **Revise proposal (AI Agent)** applies the manager notes, **Recalculate revised total** computes exact new pricing plus a fresh `-R2` quote number and idempotency key, and **Render revised quote PDF** creates `Q-...-R2-DRAFT.pdf`. The R2 PDF lands in `drive_drafts_folder_id`, is logged as `Revision Ready (R2)`, and notifies `#sales-approvals` for manual final sign-off.\n- **Expired after 3 days**: no manager response is recorded, so the quote is logged as `Approval Expired` with its draft link and `#sales-approvals` is notified.\n- **Shared outputs**: pending quotes are written first via **Log pending quote to CRM**, and final outcomes update the same 12 CRM columns through **Log quote to CRM Sheet** (`appendOrUpdate` keyed on `Quote Number`). `#sales` only receives sent or approved quotes; `#sales-approvals` receives R2 revisions and expired approvals. No client email addresses are posted to Slack.",
+        "height": 1720,
+        "width": 1860,
+        "color": 7
+      },
+      "id": "note-outcomes",
+      "name": "Section: decision outcomes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3500,
+        -840
       ]
     },
     {
@@ -73,7 +89,7 @@
           "values": [
             {
               "fieldLabel": "Client Name",
-              "placeholder": "Lumen Labs",
+              "placeholder": "Northwind Retail",
               "requiredField": true
             },
             {
@@ -85,16 +101,32 @@
             {
               "fieldLabel": "Project Brief",
               "fieldType": "textarea",
-              "placeholder": "Automate Stripe billing, PDF invoices, and CRM sync in n8n.",
+              "placeholder": "Automate order-to-invoice PDFs, ERP sync, and client approval notifications in n8n.",
               "requiredField": true
             },
             {
               "fieldLabel": "Target Timeline",
-              "placeholder": "2 weeks"
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Standard (2-3 weeks)"
+                  },
+                  {
+                    "option": "Rush (5 business days)"
+                  },
+                  {
+                    "option": "Flexible"
+                  }
+                ]
+              }
             }
           ]
         },
-        "options": {}
+        "options": {
+          "appendAttribution": false
+        }
       },
       "id": "form-trigger",
       "name": "Client quote request",
@@ -102,9 +134,62 @@
       "typeVersion": 2.2,
       "position": [
         0,
-        0
+        -140
       ],
-      "webhookId": "docspout-ai-quote-form"
+      "webhookId": "8b6a1f2c-3d4e-4a5b-9c6d-1e2f3a4b5c6d"
+    },
+    {
+      "parameters": {},
+      "id": "manual-trigger",
+      "name": "Test with sample request",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -260,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sample-client-name",
+              "name": "Client Name",
+              "value": "Northwind Retail",
+              "type": "string"
+            },
+            {
+              "id": "sample-client-email",
+              "name": "Client Email",
+              "value": "client@example.com",
+              "type": "string"
+            },
+            {
+              "id": "sample-project-brief",
+              "name": "Project Brief",
+              "value": "Build an automated B2B order-to-quote pipeline in n8n with ERP sync, custom branded multi-page PDF proposals, CRM status tracking, and team onboarding workshop.",
+              "type": "string"
+            },
+            {
+              "id": "sample-target-timeline",
+              "name": "Target Timeline",
+              "value": "Rush (5 business days)",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "sample-quote-inquiry",
+      "name": "Sample quote inquiry",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        0,
+        120
+      ]
     },
     {
       "parameters": {
@@ -116,7 +201,7 @@
           },
           "conditions": [
             {
-              "id": "has-email",
+              "id": "has-client-email",
               "leftValue": "={{ $json['Client Email'] }}",
               "rightValue": "",
               "operator": {
@@ -125,7 +210,7 @@
               }
             },
             {
-              "id": "has-brief",
+              "id": "has-project-brief",
               "leftValue": "={{ $json['Project Brief'] }}",
               "rightValue": "",
               "operator": {
@@ -143,12 +228,15 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        240,
+        280,
         0
       ]
     },
     {
       "parameters": {
+        "authentication": "accessToken",
+        "resource": "message",
+        "operation": "post",
         "select": "channel",
         "channelId": {
           "__rl": true,
@@ -158,13 +246,13 @@
         "text": "={{ `Incomplete quote request skipped for ${$json['Client Name'] ?? 'unknown client'} (missing email or project brief).` }}",
         "otherOptions": {}
       },
-      "id": "slack-invalid",
+      "id": "alert-ops-incomplete",
       "name": "Alert ops: incomplete brief",
       "type": "n8n-nodes-base.slack",
-      "typeVersion": 2.2,
+      "typeVersion": 2.3,
       "position": [
-        240,
-        220
+        280,
+        260
       ],
       "credentials": {
         "slackApi": {
@@ -184,9 +272,15 @@
               "type": "string"
             },
             {
-              "id": "cfg-drive",
-              "name": "drive_folder_id",
-              "value": "YOUR_QUOTES_FOLDER_ID",
+              "id": "cfg-drafts-folder",
+              "name": "drive_drafts_folder_id",
+              "value": "YOUR_DRAFT_QUOTES_FOLDER_ID",
+              "type": "string"
+            },
+            {
+              "id": "cfg-approved-folder",
+              "name": "drive_approved_folder_id",
+              "value": "YOUR_APPROVED_QUOTES_FOLDER_ID",
               "type": "string"
             },
             {
@@ -200,6 +294,12 @@
               "name": "approval_threshold",
               "value": 5000,
               "type": "number"
+            },
+            {
+              "id": "cfg-currency",
+              "name": "currency",
+              "value": "EUR",
+              "type": "string"
             }
           ]
         },
@@ -207,29 +307,29 @@
         "options": {}
       },
       "id": "config-node",
-      "name": "Config: template & destinations",
+      "name": "Config: template, folders & approval rules",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        480,
+        540,
         0
       ]
     },
     {
       "parameters": {
         "promptType": "define",
-        "text": "={{ `Client: ${$json['Client Name']}\\nTimeline: ${$json['Target Timeline'] || 'Standard (2-3 weeks)'}\\nProject brief:\\n${$json['Project Brief']}` }}",
+        "text": "={{ `Client: ${$json['Client Name']}\\nTimeline: ${$json['Target Timeline'] || 'Standard (2-3 weeks)'}\\nCurrency: ${$json.currency || 'EUR'}\\nProject brief:\\n${$json['Project Brief']}` }}",
         "hasOutputParser": true,
         "options": {
-          "systemMessage": "You are a senior solutions architect drafting concise, realistic agency proposals. Break the client's brief into 2 to 5 concrete deliverable line items with fair EUR prices (whole numbers), a crisp 1-2 sentence executive summary, and standard payment terms. Return strictly the requested JSON schema."
+          "systemMessage": "You are a senior solutions architect drafting concise, realistic agency proposals. Break the client's brief into 2 to 5 concrete deliverable line items with fair prices in the requested currency (whole numbers), a crisp 1-2 sentence executive summary, and clear payment terms. Return strictly the requested JSON schema."
         }
       },
-      "id": "ai-agent",
+      "id": "ai-agent-draft",
       "name": "Draft proposal items (AI Agent)",
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
       "position": [
-        860,
+        900,
         0
       ]
     },
@@ -244,12 +344,12 @@
           "temperature": 0.2
         }
       },
-      "id": "openai-chat",
+      "id": "openai-chat-model",
       "name": "OpenAI Chat Model",
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
       "typeVersion": 1.3,
       "position": [
-        820,
+        860,
         240
       ],
       "credentials": {
@@ -262,27 +362,27 @@
     {
       "parameters": {
         "schemaType": "manual",
-        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\"summary\", \"items\", \"terms\"],\n  \"properties\": {\n    \"summary\": { \"type\": \"string\" },\n    \"items\": {\n      \"type\": \"array\",\n      \"minItems\": 1,\n      \"items\": {\n        \"type\": \"object\",\n        \"required\": [\"name\", \"price\"],\n        \"properties\": {\n          \"name\": { \"type\": \"string\" },\n          \"price\": { \"type\": \"number\" }\n        }\n      }\n    },\n    \"terms\": { \"type\": \"string\" }\n  }\n}"
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"summary\",\n    \"items\",\n    \"terms\"\n  ],\n  \"properties\": {\n    \"summary\": {\n      \"type\": \"string\"\n    },\n    \"items\": {\n      \"type\": \"array\",\n      \"minItems\": 1,\n      \"items\": {\n        \"type\": \"object\",\n        \"required\": [\n          \"name\",\n          \"price\"\n        ],\n        \"properties\": {\n          \"name\": {\n            \"type\": \"string\"\n          },\n          \"price\": {\n            \"type\": \"number\"\n          }\n        }\n      }\n    },\n    \"terms\": {\n      \"type\": \"string\"\n    }\n  }\n}"
       },
-      "id": "output-parser",
+      "id": "quote-schema-parser",
       "name": "Quote JSON Schema Parser",
       "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
       "typeVersion": 1.3,
       "position": [
-        1060,
+        1100,
         240
       ]
     },
     {
       "parameters": {
-        "jsCode": "// Compute deterministic quote math in JavaScript so the LLM never sums totals.\nreturn $input.all().map((item, idx) => {\n  const raw = item.json ?? {};\n  const ai = (raw.output && typeof raw.output === 'object') ? raw.output : raw;\n  const client = raw['Client Name'] ?? raw.client ?? 'Prospective Client';\n  const clientEmail = raw['Client Email'] ?? raw.clientEmail ?? '';\n  const template = raw.docspout_template_id ?? 'tpl_REPLACE_ME';\n  const approvalThreshold = Number(raw.approval_threshold ?? 5000);\n  const parsedItems = (Array.isArray(ai.items) && ai.items.length ? ai.items : [{ name: 'Discovery & Architecture', price: 950 }])\n    .map((line) => ({\n      name: String(line.name ?? 'Service item').trim(),\n      price: Math.max(0, Math.round(Number(line.price ?? 0) * 100) / 100),\n    }));\n  const total = Math.round(parsedItems.reduce((sum, line) => sum + line.price, 0) * 100) / 100;\n  const today = (raw.date && typeof raw.date === 'string') ? raw.date : new Date().toISOString().slice(0, 10);\n  const slug = String(client).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 18) || 'client';\n  const number = raw.number ?? `Q-${today.replace(/-/g, '')}-${String(idx + 1).padStart(2, '0')}`;\n  return {\n    json: {\n      template,\n      number,\n      client,\n      client_email: clientEmail,\n      date: today,\n      summary: String(ai.summary ?? 'Scoped implementation proposal based on your project brief.').trim(),\n      items: parsedItems,\n      total,\n      approval_threshold: approvalThreshold,\n      needs_approval: total >= approvalThreshold,\n      terms: String(ai.terms ?? '50% upfront, 50% on delivery. Valid for 30 days.').trim(),\n      idempotency_key: raw.idempotency_key ?? `quote-${slug}-${today}-${total}`,\n    },\n  };\n});"
+        "jsCode": "// Compute deterministic quote math in JavaScript so the LLM never sums totals.\nconst ref = (name, idx) => {\n  if (typeof $ !== 'function') return null;\n  const unwrap = (entry) => {\n    if (!entry || typeof entry !== 'object') return null;\n    if (entry.json && typeof entry.json === 'object') return entry.json;\n    return 'json' in entry ? null : entry;\n  };\n  try {\n    if (typeof $(name).itemMatching === 'function') {\n      const matched = unwrap($(name).itemMatching(idx));\n      if (matched) return matched;\n    }\n    if (typeof $(name).first === 'function') {\n      const first = unwrap($(name).first());\n      if (first) return first;\n    }\n  } catch (error) {\n    try {\n      const fallback = unwrap($(name).first());\n      if (fallback) return fallback;\n    } catch (fallbackError) {\n      return null;\n    }\n  }\n  return null;\n};\n\nconst fnv = (s) => {\n  let hash = 0x811c9dc5;\n  for (let i = 0; i < s.length; i += 1) {\n    hash ^= s.charCodeAt(i);\n    hash = Math.imul(hash, 0x01000193) >>> 0;\n  }\n  return hash.toString(16).padStart(8, '0');\n};\n\nconst normalizePrice = (value) => {\n  const n = Number(value);\n  return Number.isFinite(n) ? Math.max(0, Math.round(n * 100) / 100) : 0;\n};\n\nreturn $input.all().map((item, idx) => {\n  const raw = (item && item.json && typeof item.json === 'object') ? item.json : (item ?? {});\n  const src = { ...raw, ...(ref('Config: template, folders & approval rules', idx) ?? {}) };\n  const ai = (raw.output && typeof raw.output === 'object') ? raw.output : raw;\n\n  const client = String(src['Client Name'] ?? src.client ?? 'Prospective Client').trim() || 'Prospective Client';\n  const clientEmail = String(src['Client Email'] ?? src.clientEmail ?? src.client_email ?? '').trim();\n  const timeline = String(src['Target Timeline'] ?? src.timeline ?? 'Standard (2-3 weeks)').trim() || 'Standard (2-3 weeks)';\n  const projectBrief = String(src['Project Brief'] ?? src.projectBrief ?? src.project_brief ?? '').trim();\n  const template = String(src.docspout_template_id ?? src.template ?? 'tpl_REPLACE_ME');\n  const currency = String(src.currency ?? 'EUR').trim() || 'EUR';\n  const thresholdValue = Number(src.approval_threshold ?? 5000);\n  const approvalThreshold = Number.isFinite(thresholdValue) ? thresholdValue : 5000;\n  const today = (typeof src.date === 'string' && src.date) ? src.date : new Date().toISOString().slice(0, 10);\n\n  const summary = String(ai.summary ?? 'Scoped implementation proposal based on your project brief.').trim();\n  const terms = String(ai.terms ?? '50% upfront, 50% on delivery. Valid for 30 days.').trim();\n  const rawItems = (Array.isArray(ai.items) && ai.items.length) ? ai.items : [{ name: 'Discovery & Architecture', price: 950 }];\n  const parsedItems = rawItems.map((line) => ({\n    name: String(line?.name ?? 'Service item').trim() || 'Service item',\n    price: normalizePrice(line?.price),\n  }));\n  const total = Math.round(parsedItems.reduce((sum, line) => sum + line.price, 0) * 100) / 100;\n\n  const digest = fnv(JSON.stringify([template, client, clientEmail, today, parsedItems, total, terms]));\n  const number = raw.number ?? `Q-${today.replace(/-/g, '')}-${digest.slice(0, 6).toUpperCase()}`;\n  const idempotency_key = raw.idempotency_key ?? `quote-${digest}`;\n\n  const meetsThreshold = total >= approvalThreshold;\n  const isRushTimeline = /rush|urgent|asap/i.test(String(timeline));\n  const needs_approval = meetsThreshold || isRushTimeline;\n  const reasons = [];\n  if (meetsThreshold) {\n    reasons.push(`Total ${currency} ${total.toLocaleString('en-US')} meets/exceeds ${currency} ${approvalThreshold.toLocaleString('en-US')} approval threshold`);\n  }\n  if (isRushTimeline) {\n    reasons.push(`Rush delivery timeline requested (${timeline})`);\n  }\n  const approval_reason = reasons.length ? reasons.join('; ') : 'Auto-approved: under threshold and standard timeline';\n\n  const docspout_request = {\n    template,\n    output: 'pdf',\n    filename: `${number}.pdf`,\n    data: { number, client, date: today, summary, items: parsedItems, total, terms },\n  };\n\n  return {\n    json: {\n      template,\n      number,\n      client,\n      client_email: clientEmail,\n      timeline,\n      project_brief: projectBrief,\n      currency,\n      date: today,\n      summary,\n      items: parsedItems,\n      total,\n      terms,\n      approval_threshold: approvalThreshold,\n      is_rush_timeline: isRushTimeline,\n      needs_approval,\n      approval_reason,\n      idempotency_key,\n      docspout_request,\n    },\n  };\n});"
       },
-      "id": "calc-totals",
+      "id": "calculate-total",
       "name": "Calculate deterministic total",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1180,
+        1240,
         0
       ]
     },
@@ -303,21 +403,22 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ template: $json.template, output: 'pdf', filename: `${$json.number}.pdf`, data: { number: $json.number, client: $json.client, date: $json.date, summary: $json.summary, items: $json.items, total: $json.total, terms: $json.terms } }) }}",
+        "jsonBody": "={{ JSON.stringify($json.docspout_request) }}",
         "options": {
           "response": {
             "response": {
-              "responseFormat": "file"
+              "responseFormat": "file",
+              "outputPropertyName": "data"
             }
           }
         }
       },
-      "id": "render-quote",
+      "id": "render-quote-pdf",
       "name": "Render quote PDF",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1460,
+        1520,
         0
       ],
       "credentials": {
@@ -351,137 +452,23 @@
         },
         "options": {}
       },
-      "id": "approval-gate",
-      "name": "High-value quote?",
+      "id": "needs-approval-gate",
+      "name": "Needs manager approval?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1820,
+        1860,
         0
       ]
-    },
-    {
-      "parameters": {
-        "name": "={{ `${$('Calculate deterministic total').item.json.number}-PENDING.pdf` }}",
-        "driveId": {
-          "__rl": true,
-          "mode": "list",
-          "value": "My Drive"
-        },
-        "folderId": {
-          "__rl": true,
-          "mode": "id",
-          "value": "={{ $('Config: template & destinations').item.json.drive_folder_id }}"
-        },
-        "options": {}
-      },
-      "id": "drive-draft",
-      "name": "Archive draft PDF to Drive",
-      "type": "n8n-nodes-base.googleDrive",
-      "typeVersion": 3,
-      "position": [
-        2080,
-        -140
-      ],
-      "credentials": {
-        "googleDriveOAuth2Api": {
-          "id": "",
-          "name": "Google Drive account"
-        }
-      }
-    },
-    {
-      "parameters": {
-        "assignments": {
-          "assignments": [
-            {
-              "id": "p-number",
-              "name": "Quote Number",
-              "value": "={{ $('Calculate deterministic total').item.json.number }}",
-              "type": "string"
-            },
-            {
-              "id": "p-date",
-              "name": "Date",
-              "value": "={{ $('Calculate deterministic total').item.json.date }}",
-              "type": "string"
-            },
-            {
-              "id": "p-client",
-              "name": "Client",
-              "value": "={{ $('Calculate deterministic total').item.json.client }}",
-              "type": "string"
-            },
-            {
-              "id": "p-email",
-              "name": "Email",
-              "value": "={{ $('Calculate deterministic total').item.json.client_email }}",
-              "type": "string"
-            },
-            {
-              "id": "p-total",
-              "name": "Total EUR",
-              "value": "={{ $('Calculate deterministic total').item.json.total }}",
-              "type": "number"
-            },
-            {
-              "id": "p-status",
-              "name": "Status",
-              "value": "Pending Approval",
-              "type": "string"
-            },
-            {
-              "id": "p-drive",
-              "name": "Drive PDF URL",
-              "value": "={{ $json.webViewLink || '' }}",
-              "type": "string"
-            }
-          ]
-        },
-        "options": {}
-      },
-      "id": "prepare-pending-row",
-      "name": "Mark pending approval",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
-      "position": [
-        2340,
-        -140
-      ]
-    },
-    {
-      "parameters": {
-        "select": "channel",
-        "channelId": {
-          "__rl": true,
-          "mode": "name",
-          "value": "#sales-approvals"
-        },
-        "text": "={{ `Approval needed: Quote ${$json['Quote Number']} for ${$json.Client} totals EUR ${$json['Total EUR']} (above threshold). Review PDF before emailing: ${$json['Drive PDF URL']}` }}",
-        "otherOptions": {}
-      },
-      "id": "slack-approval",
-      "name": "Request manager approval in Slack",
-      "type": "n8n-nodes-base.slack",
-      "typeVersion": 2.2,
-      "position": [
-        2600,
-        -140
-      ],
-      "credentials": {
-        "slackApi": {
-          "id": "",
-          "name": "Slack account"
-        }
-      }
     },
     {
       "parameters": {
         "sendTo": "={{ $('Calculate deterministic total').item.json.client_email }}",
         "subject": "={{ `Proposal ${$('Calculate deterministic total').item.json.number} for ${$('Calculate deterministic total').item.json.client}` }}",
         "emailType": "text",
-        "message": "={{ `Hi ${$('Calculate deterministic total').item.json.client},\\n\\nThanks for reaching out. Attached is your scoped PDF proposal (${$('Calculate deterministic total').item.json.number}) totaling EUR ${$('Calculate deterministic total').item.json.total}.\\n\\nSummary: ${$('Calculate deterministic total').item.json.summary}\\n\\nReply to this email if you would like to adjust any deliverables or kick off.` }}",
+        "message": "={{ `Hi ${$('Calculate deterministic total').item.json.client},\\n\\nThanks for reaching out. Attached is your scoped PDF proposal (${$('Calculate deterministic total').item.json.number}) totaling ${$('Calculate deterministic total').item.json.currency} ${$('Calculate deterministic total').item.json.total}.\\n\\nSummary: ${$('Calculate deterministic total').item.json.summary}\\n\\nReply to this email if you would like to adjust any deliverables or kick off.` }}",
         "options": {
+          "appendAttribution": false,
           "attachmentsUi": {
             "attachmentsBinary": [
               {
@@ -491,13 +478,13 @@
           }
         }
       },
-      "id": "email-quote",
+      "id": "email-quote-pdf",
       "name": "Email quote PDF",
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        2080,
-        100
+        2140,
+        440
       ],
       "credentials": {
         "gmailOAuth2": {
@@ -508,7 +495,7 @@
     },
     {
       "parameters": {
-        "name": "={{ `${$('Calculate deterministic total').item.json.number}.pdf` }}",
+        "name": "={{ `${$('Calculate deterministic total').item.json.number}-APPROVED.pdf` }}",
         "driveId": {
           "__rl": true,
           "mode": "list",
@@ -517,17 +504,17 @@
         "folderId": {
           "__rl": true,
           "mode": "id",
-          "value": "={{ $('Config: template & destinations').item.json.drive_folder_id }}"
+          "value": "={{ $('Config: template, folders & approval rules').item.json.drive_approved_folder_id }}"
         },
         "options": {}
       },
-      "id": "drive-sent",
-      "name": "Archive sent PDF to Drive",
+      "id": "archive-approved-drive",
+      "name": "Archive approved PDF to Drive",
       "type": "n8n-nodes-base.googleDrive",
       "typeVersion": 3,
       "position": [
-        2080,
-        300
+        2140,
+        660
       ],
       "credentials": {
         "googleDriveOAuth2Api": {
@@ -541,78 +528,963 @@
         "assignments": {
           "assignments": [
             {
-              "id": "s-number",
+              "id": "sent-quote-number",
               "name": "Quote Number",
               "value": "={{ $('Calculate deterministic total').item.json.number }}",
               "type": "string"
             },
             {
-              "id": "s-date",
+              "id": "sent-date",
               "name": "Date",
               "value": "={{ $('Calculate deterministic total').item.json.date }}",
               "type": "string"
             },
             {
-              "id": "s-client",
+              "id": "sent-client",
               "name": "Client",
               "value": "={{ $('Calculate deterministic total').item.json.client }}",
               "type": "string"
             },
             {
-              "id": "s-email",
-              "name": "Email",
+              "id": "sent-client-email",
+              "name": "Client Email",
               "value": "={{ $('Calculate deterministic total').item.json.client_email }}",
               "type": "string"
             },
             {
-              "id": "s-total",
-              "name": "Total EUR",
+              "id": "sent-total",
+              "name": "Total",
               "value": "={{ $('Calculate deterministic total').item.json.total }}",
               "type": "number"
             },
             {
-              "id": "s-status",
-              "name": "Status",
-              "value": "Sent",
+              "id": "sent-currency",
+              "name": "Currency",
+              "value": "={{ $('Calculate deterministic total').item.json.currency }}",
               "type": "string"
             },
             {
-              "id": "s-drive",
-              "name": "Drive PDF URL",
+              "id": "sent-status",
+              "name": "Status",
+              "value": "Auto-Sent",
+              "type": "string"
+            },
+            {
+              "id": "sent-approval-reason",
+              "name": "Approval Reason",
+              "value": "={{ $('Calculate deterministic total').item.json.approval_reason }}",
+              "type": "string"
+            },
+            {
+              "id": "sent-revision-notes",
+              "name": "Revision Notes",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "sent-draft-url",
+              "name": "Draft PDF URL",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "sent-approved-url",
+              "name": "Approved PDF URL",
               "value": "={{ $json.webViewLink || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "sent-updated-at",
+              "name": "Updated At",
+              "value": "={{ $now.toISO() }}",
               "type": "string"
             }
           ]
         },
+        "includeOtherFields": false,
         "options": {}
       },
       "id": "prepare-sent-row",
-      "name": "Mark sent",
+      "name": "Prepare sent CRM row",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        2340,
-        300
+        2420,
+        660
       ]
     },
     {
       "parameters": {
+        "name": "={{ `${$('Calculate deterministic total').item.json.number}-DRAFT.pdf` }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config: template, folders & approval rules').item.json.drive_drafts_folder_id }}"
+        },
+        "options": {}
+      },
+      "id": "archive-draft-drive",
+      "name": "Archive draft PDF to Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2140,
+        -140
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "pending-quote-number",
+              "name": "Quote Number",
+              "value": "={{ $('Calculate deterministic total').item.json.number }}",
+              "type": "string"
+            },
+            {
+              "id": "pending-date",
+              "name": "Date",
+              "value": "={{ $('Calculate deterministic total').item.json.date }}",
+              "type": "string"
+            },
+            {
+              "id": "pending-client",
+              "name": "Client",
+              "value": "={{ $('Calculate deterministic total').item.json.client }}",
+              "type": "string"
+            },
+            {
+              "id": "pending-client-email",
+              "name": "Client Email",
+              "value": "={{ $('Calculate deterministic total').item.json.client_email }}",
+              "type": "string"
+            },
+            {
+              "id": "pending-total",
+              "name": "Total",
+              "value": "={{ $('Calculate deterministic total').item.json.total }}",
+              "type": "number"
+            },
+            {
+              "id": "pending-currency",
+              "name": "Currency",
+              "value": "={{ $('Calculate deterministic total').item.json.currency }}",
+              "type": "string"
+            },
+            {
+              "id": "pending-status",
+              "name": "Status",
+              "value": "Pending Approval",
+              "type": "string"
+            },
+            {
+              "id": "pending-approval-reason",
+              "name": "Approval Reason",
+              "value": "={{ $('Calculate deterministic total').item.json.approval_reason }}",
+              "type": "string"
+            },
+            {
+              "id": "pending-revision-notes",
+              "name": "Revision Notes",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "pending-draft-url",
+              "name": "Draft PDF URL",
+              "value": "={{ $json.webViewLink || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "pending-approved-url",
+              "name": "Approved PDF URL",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "pending-updated-at",
+              "name": "Updated At",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "prepare-pending-row",
+      "name": "Prepare pending CRM row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2420,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config: template, folders & approval rules').item.json.crm_sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Quotes"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "Quote Number"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "log-pending-quote-crm",
+      "name": "Log pending quote to CRM",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2700,
+        -140
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "message",
+        "operation": "sendAndWait",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#sales-approvals"
+        },
+        "message": "={{ `*Quote approval required*\\n*Quote:* ${$('Prepare pending CRM row').item.json['Quote Number']}\\n*Client:* ${$('Prepare pending CRM row').item.json.Client}\\n*Total:* ${$('Prepare pending CRM row').item.json.Currency} ${$('Prepare pending CRM row').item.json.Total}\\n*Rule triggered:* ${$('Prepare pending CRM row').item.json['Approval Reason']}\\n*Draft PDF:* ${$('Prepare pending CRM row').item.json['Draft PDF URL'] || 'Check Drafts Drive folder'}\\n\\nChoose *Approve* to send the PDF to the client, or *Request Changes* with revision notes to generate an R2 draft.` }}",
+        "responseType": "customForm",
+        "defineForm": "fields",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Decision",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Approve"
+                  },
+                  {
+                    "option": "Request Changes"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Revision Notes",
+              "fieldType": "textarea",
+              "placeholder": "Optional if approving. If requesting changes, list pricing, scope, or terms edits for the AI revision.",
+              "requiredField": false
+            }
+          ]
+        },
+        "options": {
+          "messageButtonLabel": "Review & Decide",
+          "responseFormTitle": "Quote Approval Decision",
+          "responseFormDescription": "Approve to deliver this PDF to the client, or request changes to generate a revised R2 draft.",
+          "responseFormButtonLabel": "Submit Decision",
+          "appendAttribution": false,
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": 3,
+              "resumeUnit": "days"
+            }
+          }
+        }
+      },
+      "id": "request-manager-decision",
+      "name": "Request manager decision",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        2980,
+        -140
+      ],
+      "webhookId": "2a4b6c8d-1e3f-4a5b-8c7d-9e0f1a2b3c4d",
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "decision-approved",
+                    "leftValue": "={{ $json.data?.Decision }}",
+                    "rightValue": "Approve",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Approved"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "decision-request-changes",
+                    "leftValue": "={{ $json.data?.Decision }}",
+                    "rightValue": "Request Changes",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Request Changes"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Expired"
+        }
+      },
+      "id": "route-manager-decision",
+      "name": "Route manager decision",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        3260,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://docspout.com/v1/renders",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Calculate deterministic total').first().json.idempotency_key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Calculate deterministic total').first().json.docspout_request) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "id": "retrieve-approved-pdf",
+      "name": "Retrieve approved PDF (Idempotent)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3600,
+        -400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Docspout API key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Calculate deterministic total').first().json.client_email }}",
+        "subject": "={{ `Proposal ${$('Calculate deterministic total').first().json.number} for ${$('Calculate deterministic total').first().json.client}` }}",
+        "emailType": "text",
+        "message": "={{ `Hi ${$('Calculate deterministic total').first().json.client},\\n\\nGreat news: your proposal (${$('Calculate deterministic total').first().json.number}) has been approved. Attached is the final PDF totaling ${$('Calculate deterministic total').first().json.currency} ${$('Calculate deterministic total').first().json.total}.\\n\\nSummary: ${$('Calculate deterministic total').first().json.summary}\\n\\nWe are ready to kick off whenever you are.` }}",
+        "options": {
+          "appendAttribution": false,
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "data"
+              }
+            ]
+          }
+        }
+      },
+      "id": "email-approved-pdf",
+      "name": "Email approved PDF to client",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3900,
+        -520
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "name": "={{ `${$('Calculate deterministic total').first().json.number}-APPROVED.pdf` }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config: template, folders & approval rules').first().json.drive_approved_folder_id }}"
+        },
+        "options": {}
+      },
+      "id": "save-final-approved-drive",
+      "name": "Save final approved PDF to Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        3900,
+        -300
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "approved-quote-number",
+              "name": "Quote Number",
+              "value": "={{ $('Calculate deterministic total').first().json.number }}",
+              "type": "string"
+            },
+            {
+              "id": "approved-date",
+              "name": "Date",
+              "value": "={{ $('Calculate deterministic total').first().json.date }}",
+              "type": "string"
+            },
+            {
+              "id": "approved-client",
+              "name": "Client",
+              "value": "={{ $('Calculate deterministic total').first().json.client }}",
+              "type": "string"
+            },
+            {
+              "id": "approved-client-email",
+              "name": "Client Email",
+              "value": "={{ $('Calculate deterministic total').first().json.client_email }}",
+              "type": "string"
+            },
+            {
+              "id": "approved-total",
+              "name": "Total",
+              "value": "={{ $('Calculate deterministic total').first().json.total }}",
+              "type": "number"
+            },
+            {
+              "id": "approved-currency",
+              "name": "Currency",
+              "value": "={{ $('Calculate deterministic total').first().json.currency }}",
+              "type": "string"
+            },
+            {
+              "id": "approved-status",
+              "name": "Status",
+              "value": "Approved & Sent",
+              "type": "string"
+            },
+            {
+              "id": "approved-approval-reason",
+              "name": "Approval Reason",
+              "value": "={{ $('Calculate deterministic total').first().json.approval_reason }}",
+              "type": "string"
+            },
+            {
+              "id": "approved-revision-notes",
+              "name": "Revision Notes",
+              "value": "={{ $('Request manager decision').first().json.data?.['Revision Notes'] || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "approved-draft-url",
+              "name": "Draft PDF URL",
+              "value": "={{ $('Archive draft PDF to Drive').first().json.webViewLink || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "approved-approved-url",
+              "name": "Approved PDF URL",
+              "value": "={{ $json.webViewLink || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "approved-updated-at",
+              "name": "Updated At",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "prepare-approved-row",
+      "name": "Prepare approved CRM row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        4180,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ `Revise the agency quote below based on the manager's feedback.\\n\\nClient: ${$('Calculate deterministic total').first().json.client}\\nOriginal Quote Number: ${$('Calculate deterministic total').first().json.number}\\nCurrency: ${$('Calculate deterministic total').first().json.currency}\\nOriginal Summary: ${$('Calculate deterministic total').first().json.summary}\\nOriginal Line Items (JSON): ${JSON.stringify($('Calculate deterministic total').first().json.items)}\\nOriginal Terms: ${$('Calculate deterministic total').first().json.terms}\\n\\nManager Revision Notes:\\n${$json.data?.['Revision Notes'] || 'Adjust scope and pricing per internal review.'}` }}",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You are a senior solutions architect revising an existing client quote according to internal manager feedback. Apply every requested pricing, scope, or terms adjustment accurately while keeping 1 to 6 concrete deliverable items with fair numeric prices. Return strictly the requested JSON schema."
+        }
+      },
+      "id": "ai-agent-revise",
+      "name": "Revise proposal (AI Agent)",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        3600,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list"
+        },
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "openai-chat-model-revision",
+      "name": "OpenAI Chat Model (Revision)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        3560,
+        260
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\n    \"summary\",\n    \"items\",\n    \"terms\"\n  ],\n  \"properties\": {\n    \"summary\": {\n      \"type\": \"string\"\n    },\n    \"items\": {\n      \"type\": \"array\",\n      \"minItems\": 1,\n      \"items\": {\n        \"type\": \"object\",\n        \"required\": [\n          \"name\",\n          \"price\"\n        ],\n        \"properties\": {\n          \"name\": {\n            \"type\": \"string\"\n          },\n          \"price\": {\n            \"type\": \"number\"\n          }\n        }\n      }\n    },\n    \"terms\": {\n      \"type\": \"string\"\n    }\n  }\n}"
+      },
+      "id": "revision-schema-parser",
+      "name": "Revision JSON Schema Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        3800,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Recompute revised quote math in JavaScript and issue a fresh R2 idempotency key.\nconst ref = (name, idx) => {\n  if (typeof $ !== 'function') return null;\n  const unwrap = (entry) => {\n    if (!entry || typeof entry !== 'object') return null;\n    if (entry.json && typeof entry.json === 'object') return entry.json;\n    return 'json' in entry ? null : entry;\n  };\n  try {\n    if (typeof $(name).itemMatching === 'function') {\n      const matched = unwrap($(name).itemMatching(idx));\n      if (matched) return matched;\n    }\n    if (typeof $(name).first === 'function') {\n      const first = unwrap($(name).first());\n      if (first) return first;\n    }\n  } catch (error) {\n    try {\n      const fallback = unwrap($(name).first());\n      if (fallback) return fallback;\n    } catch (fallbackError) {\n      return null;\n    }\n  }\n  return null;\n};\n\nconst fnv = (s) => {\n  let hash = 0x811c9dc5;\n  for (let i = 0; i < s.length; i += 1) {\n    hash ^= s.charCodeAt(i);\n    hash = Math.imul(hash, 0x01000193) >>> 0;\n  }\n  return hash.toString(16).padStart(8, '0');\n};\n\nconst normalizePrice = (value) => {\n  const n = Number(value);\n  return Number.isFinite(n) ? Math.max(0, Math.round(n * 100) / 100) : 0;\n};\n\nreturn $input.all().map((item, idx) => {\n  const raw = (item && item.json && typeof item.json === 'object') ? item.json : (item ?? {});\n  const orig = ref('Calculate deterministic total', idx) ?? {};\n  const decision = ref('Request manager decision', idx) ?? {};\n  const ai = (raw.output && typeof raw.output === 'object') ? raw.output : raw;\n  const src = { ...orig, ...raw };\n\n  const template = String(src.template ?? src.docspout_template_id ?? 'tpl_REPLACE_ME');\n  const client = String(src.client ?? src['Client Name'] ?? 'Prospective Client').trim() || 'Prospective Client';\n  const clientEmail = String(src.client_email ?? src.clientEmail ?? src['Client Email'] ?? '').trim();\n  const currency = String(src.currency ?? 'EUR').trim() || 'EUR';\n  const today = (typeof src.date === 'string' && src.date) ? src.date : new Date().toISOString().slice(0, 10);\n\n  const summary = String(ai.summary ?? orig.summary ?? 'Revised implementation proposal based on manager feedback.').trim();\n  const terms = String(ai.terms ?? orig.terms ?? '50% upfront, 50% on delivery. Valid for 30 days.').trim();\n  const rawItems = (Array.isArray(ai.items) && ai.items.length) ? ai.items : [{ name: 'Discovery & Architecture', price: 950 }];\n  const parsedItems = rawItems.map((line) => ({\n    name: String(line?.name ?? 'Service item').trim() || 'Service item',\n    price: normalizePrice(line?.price),\n  }));\n  const total = Math.round(parsedItems.reduce((sum, line) => sum + line.price, 0) * 100) / 100;\n\n  const baseNumber = String(orig.number ?? raw.number ?? 'Q-20261215-000001').replace(/-R\\d+$/, '');\n  const revision_number = `${baseNumber}-R2`;\n  const number = revision_number;\n  const revision_notes = String(decision.data?.['Revision Notes'] || raw.revision_notes || 'Manager requested changes').trim() || 'Manager requested changes';\n  const approval_reason = String(orig.approval_reason ?? raw.approval_reason ?? 'Manager requested changes').trim() || 'Manager requested changes';\n\n  const revDigest = fnv(JSON.stringify([template, revision_number, client, clientEmail, today, parsedItems, total, terms, revision_notes]));\n  const idempotency_key = raw.idempotency_key ?? `quote-${revDigest}-r2`;\n\n  const docspout_request = {\n    template,\n    output: 'pdf',\n    filename: `${revision_number}.pdf`,\n    data: { number: revision_number, client, date: today, summary, items: parsedItems, total, terms },\n  };\n\n  return {\n    json: {\n      template,\n      number: revision_number,\n      revision_number,\n      original_number: baseNumber,\n      client,\n      client_email: clientEmail,\n      currency,\n      date: today,\n      summary,\n      items: parsedItems,\n      total,\n      terms,\n      approval_reason,\n      revision_notes,\n      idempotency_key,\n      docspout_request,\n    },\n  };\n});"
+      },
+      "id": "recalculate-revised-total",
+      "name": "Recalculate revised total",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3940,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://docspout.com/v1/renders",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.idempotency_key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.docspout_request) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "id": "render-revised-pdf",
+      "name": "Render revised quote PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4220,
+        40
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Docspout API key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "name": "={{ `${$('Recalculate revised total').first().json.revision_number}-DRAFT.pdf` }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config: template, folders & approval rules').first().json.drive_drafts_folder_id }}"
+        },
+        "options": {}
+      },
+      "id": "archive-revised-drive",
+      "name": "Archive revised PDF to Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        4500,
+        40
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "revision-quote-number",
+              "name": "Quote Number",
+              "value": "={{ $('Recalculate revised total').first().json.revision_number }}",
+              "type": "string"
+            },
+            {
+              "id": "revision-date",
+              "name": "Date",
+              "value": "={{ $('Recalculate revised total').first().json.date }}",
+              "type": "string"
+            },
+            {
+              "id": "revision-client",
+              "name": "Client",
+              "value": "={{ $('Recalculate revised total').first().json.client }}",
+              "type": "string"
+            },
+            {
+              "id": "revision-client-email",
+              "name": "Client Email",
+              "value": "={{ $('Recalculate revised total').first().json.client_email }}",
+              "type": "string"
+            },
+            {
+              "id": "revision-total",
+              "name": "Total",
+              "value": "={{ $('Recalculate revised total').first().json.total }}",
+              "type": "number"
+            },
+            {
+              "id": "revision-currency",
+              "name": "Currency",
+              "value": "={{ $('Recalculate revised total').first().json.currency }}",
+              "type": "string"
+            },
+            {
+              "id": "revision-status",
+              "name": "Status",
+              "value": "Revision Ready (R2)",
+              "type": "string"
+            },
+            {
+              "id": "revision-approval-reason",
+              "name": "Approval Reason",
+              "value": "={{ $('Recalculate revised total').first().json.approval_reason }}",
+              "type": "string"
+            },
+            {
+              "id": "revision-revision-notes",
+              "name": "Revision Notes",
+              "value": "={{ $('Recalculate revised total').first().json.revision_notes }}",
+              "type": "string"
+            },
+            {
+              "id": "revision-draft-url",
+              "name": "Draft PDF URL",
+              "value": "={{ $json.webViewLink || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "revision-approved-url",
+              "name": "Approved PDF URL",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "revision-updated-at",
+              "name": "Updated At",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "prepare-revision-row",
+      "name": "Prepare revision CRM row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        4780,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "expired-quote-number",
+              "name": "Quote Number",
+              "value": "={{ $('Calculate deterministic total').first().json.number }}",
+              "type": "string"
+            },
+            {
+              "id": "expired-date",
+              "name": "Date",
+              "value": "={{ $('Calculate deterministic total').first().json.date }}",
+              "type": "string"
+            },
+            {
+              "id": "expired-client",
+              "name": "Client",
+              "value": "={{ $('Calculate deterministic total').first().json.client }}",
+              "type": "string"
+            },
+            {
+              "id": "expired-client-email",
+              "name": "Client Email",
+              "value": "={{ $('Calculate deterministic total').first().json.client_email }}",
+              "type": "string"
+            },
+            {
+              "id": "expired-total",
+              "name": "Total",
+              "value": "={{ $('Calculate deterministic total').first().json.total }}",
+              "type": "number"
+            },
+            {
+              "id": "expired-currency",
+              "name": "Currency",
+              "value": "={{ $('Calculate deterministic total').first().json.currency }}",
+              "type": "string"
+            },
+            {
+              "id": "expired-status",
+              "name": "Status",
+              "value": "Approval Expired",
+              "type": "string"
+            },
+            {
+              "id": "expired-approval-reason",
+              "name": "Approval Reason",
+              "value": "={{ $('Calculate deterministic total').first().json.approval_reason }}",
+              "type": "string"
+            },
+            {
+              "id": "expired-revision-notes",
+              "name": "Revision Notes",
+              "value": "Manager wait window (3 days) expired without a response.",
+              "type": "string"
+            },
+            {
+              "id": "expired-draft-url",
+              "name": "Draft PDF URL",
+              "value": "={{ $('Archive draft PDF to Drive').first().json.webViewLink || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "expired-approved-url",
+              "name": "Approved PDF URL",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "expired-updated-at",
+              "name": "Updated At",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "prepare-expired-row",
+      "name": "Prepare expired CRM row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3600,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config: template, folders & approval rules').first().json.crm_sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Quotes"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "Quote Number"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "log-quote-crm",
+      "name": "Log quote to CRM Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        5140,
+        220
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "message",
+        "operation": "post",
         "select": "channel",
         "channelId": {
           "__rl": true,
           "mode": "name",
           "value": "#sales"
         },
-        "text": "={{ `Quote ${$json['Quote Number']} auto-sent to ${$json.Client} (${$json.Email}) for EUR ${$json['Total EUR']}. Archive: ${$json['Drive PDF URL']}` }}",
+        "text": "={{ `${$json.Status}: Quote ${$json['Quote Number']} for ${$json.Client} (${$json.Currency} ${$json.Total}). Approved PDF: ${$json['Approved PDF URL'] || $json['Draft PDF URL'] || 'Saved in Approved Quotes folder'}` }}",
         "otherOptions": {}
       },
-      "id": "slack-sent",
-      "name": "Notify Slack: quote sent",
+      "id": "notify-sales",
+      "name": "Notify #sales",
       "type": "n8n-nodes-base.slack",
-      "typeVersion": 2.2,
+      "typeVersion": 2.3,
       "position": [
-        2600,
-        300
+        5140,
+        -140
       ],
       "credentials": {
         "slackApi": {
@@ -623,35 +1495,30 @@
     },
     {
       "parameters": {
-        "operation": "append",
-        "documentId": {
-          "__rl": true,
-          "mode": "id",
-          "value": "={{ $('Config: template & destinations').item.json.crm_sheet_id }}"
-        },
-        "sheetName": {
+        "authentication": "accessToken",
+        "resource": "message",
+        "operation": "post",
+        "select": "channel",
+        "channelId": {
           "__rl": true,
           "mode": "name",
-          "value": "Quotes"
+          "value": "#sales-approvals"
         },
-        "columns": {
-          "mappingMode": "autoMapInputData",
-          "value": {}
-        },
-        "options": {}
+        "text": "={{ `${$json.Status}: Quote ${$json['Quote Number']} for ${$json.Client} (${$json.Currency} ${$json.Total}). Notes: ${$json['Revision Notes'] || 'None'}. Draft PDF: ${$json['Draft PDF URL'] || 'Check Draft Quotes folder'}. Please review and send manually for final sign-off.` }}",
+        "otherOptions": {}
       },
-      "id": "log-crm-sheet",
-      "name": "Log quote to CRM Sheet",
-      "type": "n8n-nodes-base.googleSheets",
-      "typeVersion": 4.5,
+      "id": "notify-sales-approvals",
+      "name": "Notify #sales-approvals",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
       "position": [
-        2860,
-        80
+        5140,
+        440
       ],
       "credentials": {
-        "googleSheetsOAuth2Api": {
+        "slackApi": {
           "id": "",
-          "name": "Google Sheets account"
+          "name": "Slack account"
         }
       }
     }
@@ -668,11 +1535,33 @@
         ]
       ]
     },
+    "Test with sample request": {
+      "main": [
+        [
+          {
+            "node": "Sample quote inquiry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sample quote inquiry": {
+      "main": [
+        [
+          {
+            "node": "Validate inquiry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Validate inquiry": {
       "main": [
         [
           {
-            "node": "Config: template & destinations",
+            "node": "Config: template, folders & approval rules",
             "type": "main",
             "index": 0
           }
@@ -686,7 +1575,7 @@
         ]
       ]
     },
-    "Config: template & destinations": {
+    "Config: template, folders & approval rules": {
       "main": [
         [
           {
@@ -745,14 +1634,14 @@
       "main": [
         [
           {
-            "node": "High-value quote?",
+            "node": "Needs manager approval?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "High-value quote?": {
+    "Needs manager approval?": {
       "main": [
         [
           {
@@ -768,7 +1657,34 @@
             "index": 0
           },
           {
-            "node": "Archive sent PDF to Drive",
+            "node": "Archive approved PDF to Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Archive approved PDF to Drive": {
+      "main": [
+        [
+          {
+            "node": "Prepare sent CRM row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare sent CRM row": {
+      "main": [
+        [
+          {
+            "node": "Log quote to CRM Sheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify #sales",
             "type": "main",
             "index": 0
           }
@@ -779,50 +1695,206 @@
       "main": [
         [
           {
-            "node": "Mark pending approval",
+            "node": "Prepare pending CRM row",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Mark pending approval": {
+    "Prepare pending CRM row": {
       "main": [
         [
           {
-            "node": "Request manager approval in Slack",
+            "node": "Log pending quote to CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request manager decision": {
+      "main": [
+        [
+          {
+            "node": "Route manager decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route manager decision": {
+      "main": [
+        [
+          {
+            "node": "Retrieve approved PDF (Idempotent)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Revise proposal (AI Agent)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare expired CRM row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve approved PDF (Idempotent)": {
+      "main": [
+        [
+          {
+            "node": "Email approved PDF to client",
             "type": "main",
             "index": 0
           },
           {
+            "node": "Save final approved PDF to Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save final approved PDF to Drive": {
+      "main": [
+        [
+          {
+            "node": "Prepare approved CRM row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare approved CRM row": {
+      "main": [
+        [
+          {
             "node": "Log quote to CRM Sheet",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Archive sent PDF to Drive": {
-      "main": [
-        [
-          {
-            "node": "Mark sent",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Mark sent": {
-      "main": [
-        [
-          {
-            "node": "Notify Slack: quote sent",
             "type": "main",
             "index": 0
           },
           {
+            "node": "Notify #sales",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model (Revision)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Revise proposal (AI Agent)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revision JSON Schema Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Revise proposal (AI Agent)",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revise proposal (AI Agent)": {
+      "main": [
+        [
+          {
+            "node": "Recalculate revised total",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recalculate revised total": {
+      "main": [
+        [
+          {
+            "node": "Render revised quote PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render revised quote PDF": {
+      "main": [
+        [
+          {
+            "node": "Archive revised PDF to Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Archive revised PDF to Drive": {
+      "main": [
+        [
+          {
+            "node": "Prepare revision CRM row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare revision CRM row": {
+      "main": [
+        [
+          {
             "node": "Log quote to CRM Sheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify #sales-approvals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare expired CRM row": {
+      "main": [
+        [
+          {
+            "node": "Log quote to CRM Sheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify #sales-approvals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log pending quote to CRM": {
+      "main": [
+        [
+          {
+            "node": "Request manager decision",
             "type": "main",
             "index": 0
           }
