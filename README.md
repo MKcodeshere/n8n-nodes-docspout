@@ -31,9 +31,7 @@ map workflow data to them. Array fields (line items) take an array. Choose the o
 free plan, up to 10,000 on Pro. The call returns a batch id at once. Add a webhook URL to be
 told when it finishes and how many rows succeeded or failed.
 
-By default the key comes from the execution, node and item, so a step re-run inside one execution
-never double-renders. Retrying a failed execution starts a new execution in n8n, so for invoices
-set **Idempotency Key** to a stable value such as `{{ $json.id }}`.
+By default the key comes from the execution, node and item, so a step re-run inside one execution never double-renders. A webhook redelivery or **Retry execution** starts a new execution with a new id, so set **Idempotency Key** to a business id that stays the same, such as an order, invoice or Stripe event id (for example `{{ $json.id }}`).
 
 ## Example workflows
 
@@ -45,6 +43,7 @@ use the HTTP Request node, so they also work on n8n Cloud before this node is in
 | `stripe-invoice-pdf-email.json` | Stripe invoice paid → invoice PDF → emailed with Gmail |
 | `sheets-bulk-certificates.json` | Google Sheet rows → one certificate PDF per row, as a batch |
 | `airtable-weekly-report.json` | Every Monday → Airtable records → report PDF by email |
+| `webhook-retry-invoice-pdf.json` | Webhook → invoice PDF keyed on the invoice number, so a redelivered webhook returns the first PDF |
 
 ## Links
 

@@ -129,7 +129,8 @@
             },
             {
               "fieldLabel": "Completion Date",
-              "placeholder": "2026-12-09"
+              "placeholder": "2026-12-09",
+              "requiredField": true
             },
             {
               "fieldLabel": "Instructor",

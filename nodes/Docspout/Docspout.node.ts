@@ -93,7 +93,7 @@ export class Docspout implements INodeType {
         name: "idempotencyKey",
         type: "string",
         default: "",
-        description: "Leave empty to use the execution, node and item. Set a stable ID that differs per item, such as the Stripe invoice ID, so retrying a failed execution returns the same PDF and is not counted twice. At most 255 characters.",
+        description: "Leave empty to use the execution, node and item, which only covers a step re-run inside one execution. A webhook redelivery or Retry execution gets a new execution ID, so set a business ID that stays the same per item, such as the Stripe invoice ID or order ID. At most 255 characters.",
       },
     ],
   };
