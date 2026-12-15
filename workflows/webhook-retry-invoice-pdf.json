@@ -1,0 +1,89 @@
+{
+  "name": "Docspout - Retry-Safe Invoice Render (3-Node Webhook + HTTP Request)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "order-paid-invoice",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst invoiceNumber = body.invoice_number || 'INV-2026-405';\nreturn [{\n  json: {\n    template_id: $env.DOCSPOUT_TEMPLATE_ID || 'tpl_ymJSbkgPXBJtCws55zX4ac',\n    invoice_number: invoiceNumber,\n    webhook_received_at: new Date().toISOString(),\n    data: {\n      number: invoiceNumber,\n      issued: body.issued || '2026-12-15',\n      due: body.due || '2026-12-29',\n      company: { name: 'Horizon Studio LLC', address: '410 Market St, Austin, TX 78701' },\n      customer: {\n        name: body.customer_name || 'Cedar Logistics Inc',\n        email: body.customer_email || 'finance@cedar.example.com'\n      },\n      items: body.items || [\n        { name: 'Workflow automation rollout', qty: 1, price: 3600, amount: 3600 },\n        { name: 'Webhook reliability audit', qty: 1, price: 1200, amount: 1200 }\n      ],\n      total: body.total || 4800,\n      notes: 'Net 14 - thank you for your business.'\n    }\n  }\n}];"
+      },
+      "id": "prepare-payload",
+      "name": "Client Row (Code)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://docspout.com/v1/renders",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.invoice_number }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ template_id: $json.template_id, data: { ...$json.data, webhook_received_at: $json.webhook_received_at } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "file",
+              "outputPropertyName": "pdf"
+            }
+          }
+        }
+      },
+      "id": "render-pdf",
+      "name": "Render Invoice PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 0]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Client Row (Code)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Client Row (Code)": {
+      "main": [
+        [
+          {
+            "node": "Render Invoice PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
