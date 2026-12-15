@@ -3,9 +3,9 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Automated Stripe paid invoice to PDF, Gmail, Drive & Google Sheets\nBuilt for SaaS teams, agencies, and freelancers billing with Stripe who want branded multi-page PDF invoices delivered, archived, and logged automatically without HTML/CSS hacks.\n\n### How it works\n1. **Stripe Trigger** fires on `invoice.paid`.\n2. **Validate email & paid amount** checks that a customer email exists and total > 0. Invalid events route to a **Slack ops alert** instead of failing silently.\n3. **Render invoice PDF** sends the Stripe line items as JSON to Docspout with `Idempotency-Key = Stripe event id`, so webhook retries within 7 days return the original PDF and bill once.\n4. **Deliver & Archive in parallel**: **Gmail** emails the PDF attachment to the customer while **Google Drive** saves an archival copy to your accounting folder.\n5. **Bookkeeping**: **Prepare ledger row** normalizes the fields, **Google Sheets** appends the invoice record, and **Slack** posts a confirmation with the Drive link.\n\n### Setup\n1. Create a free Docspout account (100 PDFs/month, no card), open an **Invoice** starter, click **Publish**, and copy its template id (`tpl_...`).\n2. In **Render invoice PDF**, replace `tpl_REPLACE_ME` with your template id and update `Your address` / `Your company`.\n3. Create a **Header Auth** credential named `Docspout API key` (`Authorization` = `Bearer sk_test_...` while testing; switch to `sk_live_...` for production).\n4. Connect **Stripe**, **Gmail**, **Google Drive**, **Google Sheets**, and **Slack**, then replace `YOUR_DRIVE_FOLDER_ID`, `YOUR_SHEET_ID`, and `#billing-ops`.\n\n### Customization\nChange layout, branding, or document language (including 8 Indian languages, Arabic RTL, Spanish, and CJK) directly in Docspout's block editor without touching this workflow. Zero-decimal currencies (JPY, KRW, VND) are handled automatically in the payload expression.",
-        "height": 700,
-        "width": 660,
+        "content": "## Stripe paid invoice to PDF, Gmail, Drive and Sheets\n\nFor SaaS teams, agencies and freelancers billing with Stripe who want branded invoice PDFs delivered, archived and logged automatically.\n\n### How it works\n1. **Stripe: invoice paid** fires on `invoice.paid`.\n2. **Validate email & paid amount** needs a customer email and a total above 0, otherwise a Slack alert goes to ops.\n3. **Render invoice PDF** sends the Stripe line items to Docspout with the Stripe event id as `Idempotency-Key`, so webhook retries within 7 days return the original PDF and bill once.\n4. **Gmail** emails the PDF while **Google Drive** archives a copy.\n5. **Prepare ledger row** feeds **Google Sheets**, and **Slack** confirms with the Drive link.\n\n### Setup\n1. In Docspout (free tier: 100 PDFs/month, no card needed), publish an **Invoice** starter and copy its `tpl_...` id.\n2. In **Render invoice PDF**, replace `tpl_REPLACE_ME`, `Your address` and `Your company`.\n3. Create a **Header Auth** credential named `Docspout API key` (`Authorization` = `Bearer sk_test_...`, then `sk_live_...`).\n4. Connect Stripe, Gmail, Google Drive, Google Sheets and Slack.\n5. Replace `YOUR_DRIVE_FOLDER_ID`, `YOUR_SHEET_ID` and `#billing-ops`.\n\nWorks on n8n Cloud and self-hosted through the standard HTTP Request node. Zero-decimal currencies (JPY, KRW, VND) are handled in the payload expression.",
+        "height": 1020,
+        "width": 700,
         "color": 1
       },
       "id": "note-overview",
@@ -13,15 +13,15 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -760,
-        -260
+        -820,
+        -520
       ]
     },
     {
       "parameters": {
-        "content": "## Watch the 60-second walkthrough\n@[youtube](2atEdoI6Ozo)",
-        "height": 340,
-        "width": 520,
+        "content": "## Video walkthrough\n@[youtube](2atEdoI6Ozo)\n\nA short tour of generating invoice PDFs from n8n, Claude and Cursor with Docspout, with no HTML or CSS. The same template id and API key setup applies to this workflow.",
+        "height": 600,
+        "width": 560,
         "color": 4
       },
       "id": "note-video",
@@ -29,14 +29,14 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -760,
-        480
+        -820,
+        540
       ]
     },
     {
       "parameters": {
-        "content": "## 1. Trigger & Guard\nCatch paid invoices and route missing-email or zero-amount events to ops instead of silently failing.",
-        "height": 580,
+        "content": "## 1. Trigger and guard\n**Stripe: invoice paid** listens for `invoice.paid` only. **Validate email & paid amount** requires a customer email and a total above 0, because a zero-value invoice or a missing address would produce a useless PDF and email. Failing events go to **Alert ops: invalid invoice** in `#billing-ops` with the invoice number and amount, so nothing is dropped silently.",
+        "height": 940,
         "width": 540,
         "color": 7
       },
@@ -46,13 +46,13 @@
       "typeVersion": 1,
       "position": [
         -60,
-        -220
+        -520
       ]
     },
     {
       "parameters": {
-        "content": "## 2. Render Deterministic PDF\nSchema-aware Idempotency-Key stops duplicate invoices on webhook retries.",
-        "height": 420,
+        "content": "## 2. Render the invoice PDF\n**Render invoice PDF** converts Stripe cents to major units (zero-decimal currencies such as JPY are handled) and posts to `/v1/renders`. The `Idempotency-Key` is the Stripe event id. Stripe retries a webhook until it gets a success reply, and within 7 days a retry replays the original PDF and bills once.",
+        "height": 940,
         "width": 340,
         "color": 7
       },
@@ -62,13 +62,13 @@
       "typeVersion": 1,
       "position": [
         520,
-        -220
+        -520
       ]
     },
     {
       "parameters": {
-        "content": "## 3. Deliver, Archive & Log\nEmail customer, archive PDF in Google Drive, log row to Sheets, and notify Slack.",
-        "height": 580,
+        "content": "## 3. Deliver, archive and log\n**Email the PDF** attaches the file for the customer while **Archive PDF to Google Drive** saves a copy to your accounting folder in parallel. **Prepare ledger row** collects invoice number, date, total, Stripe event id and Drive link, **Log to Google Sheets ledger** appends it to the `Invoices` tab, and **Notify Slack: invoice sent** confirms in `#billing-ops`.",
+        "height": 940,
         "width": 940,
         "color": 7
       },
@@ -78,7 +78,7 @@
       "typeVersion": 1,
       "position": [
         900,
-        -220
+        -520
       ]
     },
     {

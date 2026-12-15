@@ -3,24 +3,24 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Weekly report from Airtable\nFor shop owners and agencies who track orders in Airtable and want a weekly summary as a PDF.\n\n### How it works\n1. Every Monday at 08:00 the workflow starts.\n2. It finds Airtable records dated in the last 7 days.\n3. It totals revenue and orders and ranks the top 5 products and channels.\n4. Docspout fills your report template, and Gmail sends you a link to the PDF.\n\n### Setup\n1. In Docspout, open a **Weekly report** starter, click **Publish**, and copy its template id (`tpl_...`).\n2. Paste it over `tpl_REPLACE_ME` in the **Render the report** node.\n3. Credentials → New → **Header Auth**: name `Authorization`, value `Bearer sk_test_...` (a test key while you try it; switch to a live key after). Call it `Docspout API key` and select it in **Render the report**.\n4. Connect Airtable and Gmail. In **Last week's orders** set your base and table. Expected fields: `Date, Product, Amount, Channel`.\n5. Replace `you@example.com` in **Email the link** and `Your store` in **Summarize the week**.\n\n### Customization\nChange the schedule in the trigger, or the layout and currency in the template (the starter prints US dollars). Conversion is sent as 0 until you calculate it in **Summarize the week**.\n\n**Limits.** Docspout renders from a template made in its block editor and does not take raw HTML. The free plan is 100 PDFs a month. Test keys watermark the PDF. Links last as long as your plan keeps files (7 days on free). Rerunning the same week within 7 days returns the first PDF, or an error if the request changed.",
-        "height": 640,
-        "width": 640,
+        "content": "## Weekly report from Airtable to PDF\n\nFor shop owners and agencies who track orders in Airtable and want a weekly summary as a PDF link in their inbox.\n\n### How it works\n1. Every Monday at 08:00 the workflow starts.\n2. It finds Airtable records dated in the last 7 days.\n3. **Summarize the week** totals revenue and orders and ranks the top 5 products and channels.\n4. Docspout fills your report template, and Gmail sends you a link to the PDF.\n5. Rerunning the same week within 7 days replays the first PDF, or returns an error if the data changed.\n\n### Setup\n1. In Docspout (free tier: 100 PDFs/month, no card needed), publish a **Weekly report** starter and copy its `tpl_...` id.\n2. Paste it over `tpl_REPLACE_ME` in **Render the report**.\n3. Create a **Header Auth** credential named `Docspout API key` (`Authorization` = `Bearer sk_test_...`, then a live key) and select it in **Render the report**.\n4. Connect Airtable and Gmail, then set your base and table in **Last week's orders**. Expected fields: `Date, Product, Amount, Channel`.\n5. Replace `you@example.com` in **Email the link** and `Your store` in **Summarize the week**.\n\nWorks on n8n Cloud and self-hosted through the standard HTTP Request node. Test keys watermark the PDF. Links last as long as your plan keeps files (7 days on free).",
+        "height": 1020,
+        "width": 700,
         "color": 1
       },
       "id": "note",
-      "name": "Setup",
+      "name": "Overview & Setup",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -740,
-        -180
+        -820,
+        -400
       ]
     },
     {
       "parameters": {
-        "content": "## Collect the week\nEach Monday, fetch the recent orders.",
-        "height": 380,
+        "content": "## 1. Collect the week\nThe schedule trigger fires every Monday at 08:00. **Last week's orders** searches Airtable with `IS_AFTER({Date}, DATEADD(TODAY(), -7, 'days'))`, so only the last 7 days come back. Point it at your base and table. If your columns differ from `Date, Product, Amount, Channel`, rename them in the next step.",
+        "height": 600,
         "width": 440,
         "color": 7
       },
@@ -30,13 +30,13 @@
       "typeVersion": 1,
       "position": [
         -60,
-        -180
+        -400
       ]
     },
     {
       "parameters": {
-        "content": "## Report and send\nTotal the numbers, make the PDF and email its link.",
-        "height": 380,
+        "content": "## 2. Summarize, render and send\n**Summarize the week** adds up revenue and orders and ranks the top 5 products and channels in code, so no model touches the numbers. **Render the report** sends them with the key `weekly-<Monday date>`, so a rerun within 7 days replays the same PDF instead of billing twice. Conversion is sent as 0 until you calculate it. **Email the link** mails the PDF link.",
+        "height": 600,
         "width": 660,
         "color": 7
       },
@@ -46,7 +46,7 @@
       "typeVersion": 1,
       "position": [
         460,
-        -180
+        -400
       ]
     },
     {

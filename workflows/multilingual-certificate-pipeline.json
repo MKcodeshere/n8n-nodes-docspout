@@ -3,9 +3,9 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Multilingual course certificate PDF pipeline (English, Arabic RTL, Tamil & more)\nBuilt for academies, bootcamps, HR teams, and event organizers issuing landscape certificates with QR verification codes in Latin, Arabic RTL, Tamil, Hindi, or CJK scripts without tofu boxes or broken shaping.\n\n### How it works\n1. **Course completion submitted** (Form Trigger) captures graduate name (in any script), email, course title, preferred language, completion date, and instructor.\n2. **Validate graduate details** checks that both name and email are present. Incomplete rows route to a **Slack ops alert** instead of failing silently.\n3. **Route language & build payload** (Code) maps the selected language to the matching Docspout template id, generates a unique certificate id and verification URL, and creates a deterministic `Idempotency-Key` (7 days) so duplicate submissions never double-bill.\n4. **Render certificate PDF** calls Docspout (`POST https://docspout.com/v1/renders`) to compile the landscape PDF with embedded fonts and QR code.\n5. **Deliver, Archive & Register**: **Gmail** emails the PDF certificate to the graduate while **Google Drive** saves an archival copy, **Google Sheets** logs the graduate in your verification registry, and **Slack** posts confirmation.\n\n### Setup\n1. Create a free Docspout account (100 PDFs/month, no card), open the **Certificate** starter, click **Publish**, and copy its template id (`tpl_...`).\n2. Optional: duplicate that template for Arabic RTL (set page language to `ar`) or Tamil/Hindi variants and paste those template ids inside **Route language & build payload**.\n3. Replace `tpl_REPLACE_ME` with your default Certificate template id.\n4. Create a **Header Auth** credential named `Docspout API key` (`Authorization` = `Bearer sk_test_...` while testing; switch to `sk_live_...` for production).\n5. Connect **Gmail**, **Google Drive**, **Google Sheets**, and **Slack**, then replace `YOUR_CERTIFICATES_FOLDER_ID`, `YOUR_REGISTRY_SHEET_ID`, and `#training-ops`.\n\n### Customization\nSwap the Form Trigger for a Google Sheets Trigger, Typeform, Teachable, or LMS webhook to issue certificates automatically when a student finishes a course.",
-        "height": 740,
-        "width": 680,
+        "content": "## Multilingual course certificate PDF (English, Arabic RTL, Tamil)\n\nFor academies, bootcamps and HR teams issuing landscape certificates with a verification link in Latin, Arabic RTL, Tamil, Hindi or CJK scripts, without broken text shaping.\n\n### How it works\n1. **Course completion submitted** captures the name (any script), email, course, language, date and instructor.\n2. **Validate graduate details** needs a name and email, otherwise Slack alerts ops.\n3. **Route language & build payload** picks the template id for the chosen language, builds a certificate id and verify URL, and sets a deterministic `Idempotency-Key` (kept 7 days) so duplicate submissions never bill twice.\n4. **Render certificate PDF** posts to Docspout.\n5. **Gmail** emails the PDF, **Google Drive** archives it, **Google Sheets** logs the registry row and **Slack** confirms.\n\n### Setup\n1. In Docspout (free tier: 100 PDFs/month, no card needed), publish a **Certificate** starter and copy its `tpl_...` id.\n2. Replace `tpl_REPLACE_ME` in **Route language & build payload**, and swap the placeholder `verify.example.com` link. Optionally paste separate Arabic or Tamil template ids.\n3. Create a **Header Auth** credential named `Docspout API key` (`Authorization` = `Bearer sk_test_...`, then `sk_live_...`).\n4. Connect Gmail, Google Drive, Google Sheets and Slack.\n5. Replace `YOUR_CERTIFICATES_FOLDER_ID`, `YOUR_REGISTRY_SHEET_ID` and `#training-ops`.\n\nWorks on n8n Cloud and self-hosted through the standard HTTP Request node. Swap the form for a Sheets, Typeform or LMS trigger to issue certificates automatically.",
+        "height": 1140,
+        "width": 700,
         "color": 1
       },
       "id": "note-overview",
@@ -13,15 +13,15 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -800,
-        -260
+        -820,
+        -480
       ]
     },
     {
       "parameters": {
-        "content": "## Watch the 60-second walkthrough\n@[youtube](2atEdoI6Ozo)",
-        "height": 340,
-        "width": 520,
+        "content": "## Video walkthrough\n@[youtube](2atEdoI6Ozo)\n\nA short tour of generating invoice PDFs from n8n, Claude and Cursor with Docspout, with no HTML or CSS. The same template id and API key setup applies to this workflow.",
+        "height": 600,
+        "width": 560,
         "color": 4
       },
       "id": "note-video",
@@ -29,14 +29,14 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -800,
-        520
+        -820,
+        700
       ]
     },
     {
       "parameters": {
-        "content": "## 1. Intake & Guard\nCapture graduate completion details and catch missing email or name before rendering.",
-        "height": 580,
+        "content": "## 1. Intake and guard\nThe form collects the graduate name (any script), email, course, language, date and instructor, and marks every field except the date as required. **Validate graduate details** still checks that name and email are not empty, because other triggers can feed this flow. Failures go to **Alert ops: missing details** in `#training-ops` instead of rendering a certificate with blanks.",
+        "height": 900,
         "width": 540,
         "color": 7
       },
@@ -46,13 +46,13 @@
       "typeVersion": 1,
       "position": [
         -60,
-        -220
+        -480
       ]
     },
     {
       "parameters": {
-        "content": "## 2. Language Routing & Render\nMap English, Arabic RTL, or Tamil templates, generate verification QR URL, and render PDF via Docspout.",
-        "height": 420,
+        "content": "## 2. Language routing and render\n**Route language & build payload** maps the chosen language to a Docspout template id, builds a certificate id like `CRT-2026-XXXXXXXX` from a hash of email, course and date, and derives the verify URL. The same hash becomes the `Idempotency-Key`, so a resubmitted form replays the first PDF within 7 days. **Render certificate PDF** returns the file as binary.",
+        "height": 900,
         "width": 620,
         "color": 7
       },
@@ -62,13 +62,13 @@
       "typeVersion": 1,
       "position": [
         520,
-        -220
+        -480
       ]
     },
     {
       "parameters": {
-        "content": "## 3. Deliver, Archive & Verify Registry\nEmail graduate, store PDF in Google Drive, log certificate ID to Sheets, and post to Slack.",
-        "height": 580,
+        "content": "## 3. Deliver, archive and register\n**Email certificate PDF** sends the attachment with the verification link, and **Archive PDF to Google Drive** stores a copy named by certificate id. **Prepare registry row** reads the earlier payload and adds the Drive link, **Log graduate to Registry Sheet** appends it to the `Certificates` tab, and **Notify Slack: certificate issued** posts the result to `#training-ops`.",
+        "height": 900,
         "width": 1000,
         "color": 7
       },
@@ -78,7 +78,7 @@
       "typeVersion": 1,
       "position": [
         1180,
-        -220
+        -480
       ]
     },
     {

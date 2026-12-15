@@ -3,9 +3,9 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## AI Agent sales quote PDF pipeline with manager approval\nScopes incoming client briefs with an AI Agent, computes exact totals in code, renders PDFs with Docspout, and routes quotes through manager approval, auto-send, and an R2 revision loop.\n\n### What it does & 1-click sample test\n- Click **Test workflow** to run **Test with sample request** (`Northwind Retail`, `client@example.com`, `Rush (5 business days)`) immediately without setting up a form.\n- The sample is a rush request, so it triggers the approval gate and pauses at **Request manager decision** until you submit the Slack form. Choose **Approve** to test delivery, or **Request Changes** to test the R2 revision loop.\n- To test auto-send, change `Target Timeline` to `Standard (2-3 weeks)` and reduce the scope so the total stays under `approval_threshold`.\n- On self-hosted n8n, set `WEBHOOK_URL` to a public URL so the Slack resume links are reachable.\n- This workflow processes 1 quote per execution.\n\n### Approval rules\nA quote requires manager approval when `total >= approval_threshold` (default `5000`) OR `Target Timeline` contains `Rush`, `Urgent`, or `ASAP`. The workflow outputs an explicit `approval_reason` explaining every rule that triggered.\n\n### Where the PDFs land\n- **Drafts and R2 revisions** (`Q-...-DRAFT.pdf`, `Q-...-R2-DRAFT.pdf`) land in `drive_drafts_folder_id` (the Google Drive Draft Quotes folder).\n- **Final approved and auto-sent PDFs** (`Q-...-APPROVED.pdf`) land in `drive_approved_folder_id` (the Google Drive Approved Quotes folder), are emailed to the client via Gmail, and have their `Approved PDF URL` upserted into the **Quotes** CRM Google Sheet.\n- **R2 revisions are terminal**: they notify `#sales-approvals` for manual final sign-off.\n\n### Idempotent replay & wait limits\n- After manager approval, **Retrieve approved PDF (Idempotent)** replays the original Docspout render with the exact same `Idempotency-Key` (valid 7 days), so the PDF binary `data` is restored in milliseconds with zero extra billing.\n- The Slack wait limit is set to 3 days so replays stay inside the 7-day window. If a decision waits longer than 7 days, download the draft PDF from Google Drive instead.\n\n### Docspout access & costs (no native node needed)\n- Uses the standard n8n **HTTP Request** node, so it works on n8n Cloud and self-hosted n8n without waiting for a community node.\n- Free signup at `https://docspout.com` (no credit card required).\n- Create an n8n **Header Auth** credential named `Docspout API key` with Header Name `Authorization` and Value `Bearer sk_test_...` for free unlimited watermarked testing. Switch to `Bearer sk_live_...` for production.\n- Pricing: **100 live PDFs/month free forever**. The Starter plan is **$15/month for 3,000 PDFs** (150% soft cap, no overage fees).\n- Honest limitation: Docspout renders visual block templates, not raw HTML/CSS.\n\n### Setup checklist\n1. Open the **Quote** starter in Docspout, click **Publish**, copy its template ID (`tpl_...`), and replace `tpl_REPLACE_ME` in **Config: template, folders & approval rules**.\n2. Replace `YOUR_DRAFT_QUOTES_FOLDER_ID`, `YOUR_APPROVED_QUOTES_FOLDER_ID`, and `YOUR_CRM_SHEET_ID`.\n3. Connect credentials for Docspout, OpenAI, Google Drive, Gmail, Google Sheets, and Slack.\n4. Create a `Quotes` tab in the CRM Google Sheet with these 12 headers: `Quote Number`, `Date`, `Client`, `Client Email`, `Total`, `Currency`, `Status`, `Approval Reason`, `Revision Notes`, `Draft PDF URL`, `Approved PDF URL`, `Updated At`.",
-        "height": 1220,
-        "width": 780,
+        "content": "## AI Agent sales quote PDF with manager approval\n\nAn AI Agent scopes a client brief, code computes the exact total, and Docspout renders the quote PDF. Risky quotes wait for a manager in Slack before anything reaches the client.\n\n### How it works\n1. A form, or the **Test with sample request** trigger, supplies the brief.\n2. The AI Agent drafts line items and terms. **Calculate deterministic total** sums the math in JavaScript.\n3. Quotes at or above `approval_threshold` (default `5000`), or marked Rush, Urgent or ASAP, pause for approval. Others are emailed automatically.\n4. After approval, the same `Idempotency-Key` (kept 7 days) replays the original PDF without re-rendering or extra billing.\n\n### Setup\n1. Click **Test workflow** to run the Northwind Retail sample.\n2. In Docspout (free tier: 100 PDFs/month, no card needed), publish the **Quote** starter and paste its `tpl_...` id over `tpl_REPLACE_ME` in the **Config** node, along with your Drive folder ids, CRM sheet id and currency.\n3. Create a **Header Auth** credential `Docspout API key` (`Authorization` = `Bearer sk_test_...`, then `sk_live_...`).\n4. Connect OpenAI, Google Drive, Gmail, Google Sheets and Slack.\n5. Add a `Quotes` tab to your CRM sheet with the 12 headers produced by the **Prepare ... CRM row** nodes.\n\nWorks on n8n Cloud and self-hosted through the standard HTTP Request node. Self-hosted: set `WEBHOOK_URL` so Slack resume links work. Docspout renders visual Typst templates, not raw HTML.",
+        "height": 1040,
+        "width": 760,
         "color": 1
       },
       "id": "note-overview",
@@ -14,13 +14,13 @@
       "typeVersion": 1,
       "position": [
         -1140,
-        -380
+        -820
       ]
     },
     {
       "parameters": {
-        "content": "## 1. Intake, sample request, validation & config\n- **Client quote request**: Form Trigger for live quote submissions.\n- **Test with sample request**: manual trigger for a 1-click sample inquiry.\n- **Validate inquiry**: requires a client email and project brief, otherwise alerts `#sales-ops`.\n- **Config: template, folders & approval rules**: one Set node for the Docspout template ID, Drafts and Approved Drive folder IDs, CRM Sheet ID, approval threshold (`5000`), and currency (`EUR`).",
-        "height": 840,
+        "content": "## 1. Intake and config\nThe **Client quote request** form and the **Test with sample request** trigger feed the same fields. **Validate inquiry** requires a client email and project brief, otherwise it alerts `#sales-ops` instead of failing silently. **Config** holds the template id, Drive folders, CRM sheet id, `approval_threshold` (`5000`) and currency (`EUR`), so you edit one node, not many.",
+        "height": 1680,
         "width": 1060,
         "color": 7
       },
@@ -30,13 +30,13 @@
       "typeVersion": 1,
       "position": [
         -320,
-        -380
+        -820
       ]
     },
     {
       "parameters": {
-        "content": "## 2. AI scoping + deterministic math + PDF render\n- **Draft proposal items (AI Agent)** drafts 2 to 5 deliverable line items, a short executive summary, and payment terms as strict JSON.\n- **Calculate deterministic total** normalizes prices, sums the exact total in JavaScript, evaluates both approval rules, and builds one canonical `docspout_request` plus content-addressed idempotency key.\n- **Render quote PDF** sends `docspout_request` to `POST https://docspout.com/v1/renders` and stores the PDF binary in `data`.",
-        "height": 840,
+        "content": "## 2. AI scoping, exact math, PDF render\nThe **AI Agent** only drafts 2 to 5 line items, a summary and payment terms as strict JSON. **Calculate deterministic total** sums prices in JavaScript so the LLM never does arithmetic, and applies both approval rules. It builds one content-addressed `Idempotency-Key`, so an identical request replays instead of billing again. **Render quote PDF** posts to `/v1/renders`.",
+        "height": 1680,
         "width": 960,
         "color": 7
       },
@@ -46,13 +46,13 @@
       "typeVersion": 1,
       "position": [
         780,
-        -380
+        -820
       ]
     },
     {
       "parameters": {
-        "content": "## 3. Approval gate & delivery\n- **Approval rule**: manager approval is required when `total >= 5000` (or your `approval_threshold`) OR the timeline contains `Rush`, `Urgent`, or `ASAP`.\n- **Needs approval (true)**: the draft PDF (`Q-...-DRAFT.pdf`) lands in the Draft Quotes Drive folder (`drive_drafts_folder_id`), the CRM row is logged first as `Pending Approval` via **Log pending quote to CRM**, and then **Request manager decision** pauses the flow in `#sales-approvals` for up to 3 days.\n- **No approval needed (false)**: the PDF is auto-emailed to the client via Gmail and archived as `Q-...-APPROVED.pdf` in the Approved Quotes Drive folder (`drive_approved_folder_id`) in parallel. The CRM row is logged as `Auto-Sent` and `#sales` is notified.\n- **Route manager decision** sends each manager response to its outcome: Approve, Request Changes, or Expired.",
-        "height": 1720,
+        "content": "## 3. Approval gate and delivery\n**Needs manager approval?** reads the rule result. If approval is needed, the draft goes to Drive, the CRM row is logged as `Pending Approval`, and **Request manager decision** pauses in Slack for 3 days, which keeps replays inside the 7-day key window. If not, the quote is emailed, archived as `Q-...-APPROVED.pdf`, logged `Auto-Sent` and announced in `#sales`.",
+        "height": 1680,
         "width": 1660,
         "color": 7
       },
@@ -62,13 +62,13 @@
       "typeVersion": 1,
       "position": [
         1780,
-        -840
+        -820
       ]
     },
     {
       "parameters": {
-        "content": "## 4. Decision outcomes: Approved, Request Changes, Expired\n- **Approved**: **Retrieve approved PDF (Idempotent)** replays the original Docspout request with the same `Idempotency-Key`, restoring the PDF binary without extra billing. The final PDF is emailed to the client, saved as `Q-...-APPROVED.pdf` in `drive_approved_folder_id`, logged as `Approved & Sent`, and announced in `#sales`.\n- **Request Changes**: **Revise proposal (AI Agent)** applies the manager notes, **Recalculate revised total** computes exact new pricing plus a fresh `-R2` quote number and idempotency key, and **Render revised quote PDF** creates `Q-...-R2-DRAFT.pdf`. The R2 PDF lands in `drive_drafts_folder_id`, is logged as `Revision Ready (R2)`, and notifies `#sales-approvals` for manual final sign-off.\n- **Expired after 3 days**: no manager response is recorded, so the quote is logged as `Approval Expired` with its draft link and `#sales-approvals` is notified.\n- **Shared outputs**: pending quotes are written first via **Log pending quote to CRM**, and final outcomes update the same 12 CRM columns through **Log quote to CRM Sheet** (`appendOrUpdate` keyed on `Quote Number`). `#sales` only receives sent or approved quotes; `#sales-approvals` receives R2 revisions and expired approvals. No client email addresses are posted to Slack.",
-        "height": 1720,
+        "content": "## 4. Decision outcomes\n**Approve** replays the original render with the same key, then emails, archives and logs it without extra billing. **Request Changes** runs the revision agent, recalculates an R2 total with a fresh key, and notifies `#sales-approvals` for final sign-off. **Expired** logs `Approval Expired`. Every outcome upserts the CRM row by `Quote Number`, and no client emails reach Slack.",
+        "height": 1680,
         "width": 1860,
         "color": 7
       },
@@ -78,7 +78,7 @@
       "typeVersion": 1,
       "position": [
         3500,
-        -840
+        -820
       ]
     },
     {
@@ -345,7 +345,7 @@
         }
       },
       "id": "openai-chat-model",
-      "name": "OpenAI Chat Model",
+      "name": "OpenAI model: quote scoping",
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
       "typeVersion": 1.3,
       "position": [
@@ -1133,7 +1133,7 @@
         }
       },
       "id": "openai-chat-model-revision",
-      "name": "OpenAI Chat Model (Revision)",
+      "name": "OpenAI model: revision",
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
       "typeVersion": 1.3,
       "position": [
@@ -1586,7 +1586,7 @@
         ]
       ]
     },
-    "OpenAI Chat Model": {
+    "OpenAI model: quote scoping": {
       "ai_languageModel": [
         [
           {
@@ -1792,7 +1792,7 @@
         ]
       ]
     },
-    "OpenAI Chat Model (Revision)": {
+    "OpenAI model: revision": {
       "ai_languageModel": [
         [
           {

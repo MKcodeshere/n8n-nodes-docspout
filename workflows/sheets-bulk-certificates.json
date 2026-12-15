@@ -3,24 +3,24 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Google Sheet to bulk certificates\nFor trainers, course creators and event teams who need one certificate per row of a sheet.\n\n### How it works\n1. You start it by hand with the **Run** trigger.\n2. The workflow reads your sheet and matches its columns to the certificate template.\n3. It sends all rows to Docspout as one batch.\n4. Docspout renders one PDF per row and resumes if anything restarts. Download them from **Renders** in the Docspout dashboard.\n\n### Setup\n1. In Docspout, open a **Certificate** starter, click **Publish**, and copy its template id (`tpl_...`).\n2. Paste it over `tpl_REPLACE_ME` in the **Start the batch** node.\n3. Credentials → New → **Header Auth**: name `Authorization`, value `Bearer sk_test_...` (a test key while you try it; switch to a live key after). Call it `Docspout API key` and select it in **Start the batch**.\n4. Connect Google Sheets and paste your sheet's URL into **Read the sheet** (tab `Sheet1`). Header row: `Name, Course, Date, Instructor, Verify URL`. Write dates like `2026-11-15` and start each Verify URL with `https://`.\n\n### Customization\nChange the design in the template. Add `webhook_url` to the request body to hear when the batch finishes.\n\n**Limits.** Docspout renders from a template made in its block editor and does not take raw HTML. The free plan is 100 PDFs a month and 50 rows per batch. Test keys watermark the PDF. Each new run starts a new batch.",
-        "height": 620,
-        "width": 640,
+        "content": "## Google Sheet to bulk certificates\n\nFor trainers, course creators and event teams who need one certificate PDF per row of a Google Sheet.\n\n### How it works\n1. You start it by hand with the **Run** trigger.\n2. **Read the sheet** loads every row of `Sheet1`.\n3. **Build batch rows** maps the columns to the certificate fields.\n4. **Start the batch** sends all rows to Docspout as one batch.\n5. Docspout renders one PDF per row and resumes if anything restarts. Download them from **Renders** in the Docspout dashboard.\n\n### Setup\n1. In Docspout (free tier: 100 PDFs/month, no card needed), publish a **Certificate** starter and copy its `tpl_...` id.\n2. Paste it over `tpl_REPLACE_ME` in **Start the batch**.\n3. Create a **Header Auth** credential named `Docspout API key` (`Authorization` = `Bearer sk_test_...`, then a live key) and select it in **Start the batch**.\n4. Connect Google Sheets and paste your sheet URL into **Read the sheet**. Header row: `Name, Course, Date, Instructor, Verify URL`.\n5. Write dates like `2026-11-15` and start each Verify URL with `https://`.\n\nWorks on n8n Cloud and self-hosted through the standard HTTP Request node. The free plan allows 50 rows per batch. Test keys watermark the PDF. Each new run starts a new batch.",
+        "height": 1020,
+        "width": 700,
         "color": 1
       },
       "id": "note",
-      "name": "Setup",
+      "name": "Overview & Setup",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -740,
-        -180
+        -820,
+        -420
       ]
     },
     {
       "parameters": {
-        "content": "## Read the sheet\nStart by hand and load every row.",
-        "height": 380,
+        "content": "## 1. Read the sheet\n**Run** starts the flow by hand, so nothing renders until you choose. **Read the sheet** loads every row of the `Sheet1` tab, so keep the header row as `Name, Course, Date, Instructor, Verify URL` and put your sheet URL in this node. The free plan allows 50 rows per batch, so split longer sheets across runs.",
+        "height": 620,
         "width": 440,
         "color": 7
       },
@@ -30,13 +30,13 @@
       "typeVersion": 1,
       "position": [
         -60,
-        -180
+        -420
       ]
     },
     {
       "parameters": {
-        "content": "## Make the certificates\nShape the rows, then send them to Docspout as one batch.",
-        "height": 380,
+        "content": "## 2. Build rows and start the batch\n**Build batch rows** turns each sheet line into one row object and accepts either `Name` or `name` style headers. **Start the batch** posts all rows to `/v1/batches` in one request instead of one call per row. Its `Idempotency-Key` is the execution id, so every new run starts a new batch, and Docspout renders one PDF per row.",
+        "height": 620,
         "width": 440,
         "color": 7
       },
@@ -46,7 +46,7 @@
       "typeVersion": 1,
       "position": [
         460,
-        -180
+        -420
       ]
     },
     {
