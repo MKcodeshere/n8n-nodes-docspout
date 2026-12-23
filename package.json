@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-docspout",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Render PDFs from templates in n8n: invoices, certificates, reports.",
   "keywords": [
     "n8n-community-node-package",

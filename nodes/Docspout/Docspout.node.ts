@@ -35,11 +35,20 @@ function fieldType(schema: JsonSchema): ResourceMapperField["type"] {
 }
 
 // n8n shows a list or an object as an empty JSON box, and gives an AI agent only this label. So the label
-// names what goes inside: "items (list of qty, name, price)".
+// names what goes inside, and says that it is an object: "items (list of objects with qty, name, price)". Given only
+// "company (name, address)", an agent writes the name and the address as text, which n8n refuses.
 function fieldLabel(id: string, schema: JsonSchema): string {
   const inside = Object.keys((schema.type === "array" ? schema.items : schema)?.properties ?? {}).join(", ");
   if (!inside) return id;
-  return schema.type === "array" ? `${id} (list of ${inside})` : `${id} (${inside})`;
+  return schema.type === "array" ? `${id} (list of objects with ${inside})` : `${id} (object with ${inside})`;
+}
+
+// n8n and Docspout both put the useful words ("items[0].name is required", "'company' expects a object") under a
+// general headline, and an AI agent is given only the headline. So the useful words become the headline, and the
+// agent can correct its data.
+function reasonOf(error: unknown): string {
+  const { description } = error as { description?: unknown };
+  return typeof description === "string" ? description : "";
 }
 
 export class Docspout implements INodeType {
@@ -154,11 +163,8 @@ export class Docspout implements INodeType {
         try {
           return (await api(this, "POST", path, body, headers)) as IDataObject;
         } catch (error) {
-          // n8n puts Docspout's own words ("items[0].name is required") under a general headline, and an AI
-          // agent is given only the headline. So Docspout's words become the headline, and the agent can
-          // correct its data.
-          const reason = (error as { description?: unknown }).description;
-          if (typeof reason !== "string" || !reason) throw new NodeApiError(this.getNode(), error as JsonObject, { itemIndex: i });
+          const reason = reasonOf(error);
+          if (!reason) throw new NodeApiError(this.getNode(), error as JsonObject, { itemIndex: i });
           throw new NodeOperationError(this.getNode(), reason, { itemIndex: i });
         }
       };
@@ -170,7 +176,12 @@ export class Docspout implements INodeType {
         out.push({ json: res, pairedItem: i });
         continue;
       }
-      const mapped = this.getNodeParameter("fields.value", i, {}) as IDataObject;
+      let mapped: IDataObject;
+      try {
+        mapped = this.getNodeParameter("fields.value", i, {}) as IDataObject;
+      } catch (error) {
+        throw new NodeOperationError(this.getNode(), reasonOf(error) || (error as Error), { itemIndex: i });
+      }
       const filename = this.getNodeParameter("filename", i) as string;
       const output = this.getNodeParameter("output", i) as string;
       const res = await send("/v1/renders", { template, data: mapped, ...(filename ? { filename } : {}) });
