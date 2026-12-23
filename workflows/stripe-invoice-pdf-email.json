@@ -1,10 +1,10 @@
 {
-  "name": "Docspout: Automated Stripe invoice PDF, Drive archive, email & Sheets ledger",
+  "name": "Email a branded PDF invoice when a Stripe invoice is paid",
   "nodes": [
     {
       "parameters": {
-        "content": "## Stripe paid invoice to PDF, Gmail, Drive and Sheets\n\nFor SaaS teams, agencies and freelancers billing with Stripe who want branded invoice PDFs delivered, archived and logged automatically.\n\n### How it works\n1. **Stripe: invoice paid** fires on `invoice.paid`.\n2. **Validate email & paid amount** needs a customer email and a total above 0, otherwise a Slack alert goes to ops.\n3. **Render invoice PDF** sends the Stripe line items to Docspout with the Stripe event id as `Idempotency-Key`, so webhook retries within 7 days return the original PDF and bill once.\n4. **Gmail** emails the PDF while **Google Drive** archives a copy.\n5. **Prepare ledger row** feeds **Google Sheets**, and **Slack** confirms with the Drive link.\n\n### Setup\n1. In Docspout (free tier: 100 PDFs/month, no card needed), publish an **Invoice** starter and copy its `tpl_...` id.\n2. In **Render invoice PDF**, replace `tpl_REPLACE_ME`, `Your address` and `Your company`.\n3. Create a **Header Auth** credential named `Docspout API key` (`Authorization` = `Bearer sk_test_...`, then `sk_live_...`).\n4. Connect Stripe, Gmail, Google Drive, Google Sheets and Slack.\n5. Replace `YOUR_DRIVE_FOLDER_ID`, `YOUR_SHEET_ID` and `#billing-ops`.\n\nWorks on n8n Cloud and self-hosted through the standard HTTP Request node. Zero-decimal currencies (JPY, KRW, VND) are handled in the payload expression.",
-        "height": 1020,
+        "content": "## Stripe paid invoice to PDF, Gmail, Drive and Sheets\n\nFor SaaS teams, agencies and freelancers billing with Stripe who want branded invoice PDFs delivered, archived and logged automatically.\n\n### How it works\n1. **Stripe: invoice paid** fires on `invoice.paid`. A redelivered event is skipped, so nobody gets a second email.\n2. **Read the Stripe invoice** converts the amounts and checks them. It stops and tells you in Slack when an invoice has more lines than Stripe puts in the event, or when the lines do not add up to Stripe's total. It also stops when there is no customer email, the total is not above zero, or the currency has three decimals (BHD, JOD, KWD, OMR, TND).\n3. **Render invoice PDF** sends the invoice to Docspout in its own currency, with its tax and discount.\n4. **Gmail** emails the PDF. After that **Google Drive** keeps a copy, **Google Sheets** gets a row and **Slack** confirms.\n\n### Setup\n1. In Docspout (free tier: 100 PDFs/month, no card needed), publish the **Invoice for Stripe** starter and copy its `tpl_...` id.\n2. In **Render invoice PDF**, replace `tpl_REPLACE_ME`. In **Read the Stripe invoice**, replace `Your address` and `Your company`.\n3. Create a **Header Auth** credential named `Docspout API key` (`Authorization` = `Bearer sk_test_...`, then `sk_live_...`).\n4. Connect Stripe, Gmail, Google Drive, Google Sheets and Slack.\n5. Replace `YOUR_DRIVE_FOLDER_ID`, `YOUR_SHEET_ID` and `#billing-ops`.\n\nWorks on n8n Cloud and self-hosted through the standard HTTP Request node.",
+        "height": 1100,
         "width": 700,
         "color": 1
       },
@@ -19,25 +19,9 @@
     },
     {
       "parameters": {
-        "content": "## Video walkthrough\n@[youtube](2atEdoI6Ozo)\n\nA short tour of generating invoice PDFs from n8n, Claude and Cursor with Docspout, with no HTML or CSS. The same template id and API key setup applies to this workflow.",
-        "height": 600,
-        "width": 560,
-        "color": 4
-      },
-      "id": "note-video",
-      "name": "Video walkthrough",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [
-        -820,
-        540
-      ]
-    },
-    {
-      "parameters": {
-        "content": "## 1. Trigger and guard\n**Stripe: invoice paid** listens for `invoice.paid` only. **Validate email & paid amount** requires a customer email and a total above 0, because a zero-value invoice or a missing address would produce a useless PDF and email. Failing events go to **Alert ops: invalid invoice** in `#billing-ops` with the invoice number and amount, so nothing is dropped silently.",
+        "content": "## 1. Check the invoice first\nA redelivered Stripe event is skipped. Amounts are converted and checked. When the PDF could be wrong, the run stops, `#billing-ops` gets the reason and nothing is emailed.",
         "height": 940,
-        "width": 540,
+        "width": 940,
         "color": 7
       },
       "id": "note-section-1",
@@ -51,9 +35,9 @@
     },
     {
       "parameters": {
-        "content": "## 2. Render the invoice PDF\n**Render invoice PDF** converts Stripe cents to major units (zero-decimal currencies such as JPY are handled) and posts to `/v1/renders`. The `Idempotency-Key` is the Stripe event id. Stripe retries a webhook until it gets a success reply, and within 7 days a retry replays the original PDF and bills once.",
+        "content": "## 2. Render the invoice PDF\n**Render invoice PDF** posts to `/v1/renders` with the Stripe event id as the `Idempotency-Key`. If the PDF is not ready it retries with the same key and gets the same PDF. Keys last 7 days.",
         "height": 940,
-        "width": 340,
+        "width": 200,
         "color": 7
       },
       "id": "note-section-2",
@@ -61,15 +45,15 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        520,
+        840,
         -520
       ]
     },
     {
       "parameters": {
-        "content": "## 3. Deliver, archive and log\n**Email the PDF** attaches the file for the customer while **Archive PDF to Google Drive** saves a copy to your accounting folder in parallel. **Prepare ledger row** collects invoice number, date, total, Stripe event id and Drive link, **Log to Google Sheets ledger** appends it to the `Invoices` tab, and **Notify Slack: invoice sent** confirms in `#billing-ops`.",
+        "content": "## 3. Email, then archive and log\n**Email the PDF** goes first. Only after it is sent does **Google Drive** keep a copy, **Google Sheets** get a row in the `Invoices` tab and **Slack** confirm in `#billing-ops`.",
         "height": 940,
-        "width": 940,
+        "width": 1280,
         "color": 7
       },
       "id": "note-section-3",
@@ -77,7 +61,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        900,
+        1060,
         -520
       ]
     },
@@ -105,6 +89,34 @@
     },
     {
       "parameters": {
+        "operation": "removeItemsSeenInPreviousExecutions",
+        "dedupeValue": "={{ $json.id }}",
+        "options": {}
+      },
+      "id": "skip-a-redelivered-event",
+      "name": "Skip a redelivered event",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// The one place that reads Stripe's invoice. Every later node uses what this returns.\n// Stripe sends amounts in the currency's smallest unit. These have none; ISK and UGX still arrive with two decimals.\nconst ZERO_DECIMAL = ['bif', 'clp', 'djf', 'gnf', 'jpy', 'kmf', 'krw', 'mga', 'pyg', 'rwf', 'vnd', 'vuv', 'xaf', 'xof', 'xpf'];\nconst THREE_DECIMAL = ['bhd', 'jod', 'kwd', 'omr', 'tnd'];\nconst day = (seconds) => new Date(seconds * 1000).toISOString().slice(0, 10);\n\nreturn $input.all().map((item) => {\n  const event = item.json;\n  const inv = event.data.object;\n  const number = inv.number || inv.id;\n  const currency = String(inv.currency || '').toLowerCase();\n  const lines = inv.lines?.data ?? [];\n  const net = inv.total_excluding_tax;\n  const beforeDiscount = inv.subtotal_excluding_tax;\n  const paidAt = inv.status_transitions?.paid_at;\n\n  let problem = null;\n  if (!inv.customer_email) problem = 'it has no customer email.';\n  else if (!(inv.total > 0)) problem = 'its total is not above zero.';\n  else if (THREE_DECIMAL.includes(currency)) problem = `${currency.toUpperCase()} has three decimals, which this workflow does not handle.`;\n  else if (inv.lines?.has_more) problem = 'it has more lines than Stripe puts in the event.';\n  else if (!paidAt) problem = 'Stripe did not send the payment date.';\n  else if (net == null || beforeDiscount == null) problem = 'Stripe did not send the totals without tax.';\n  else if (lines.reduce((sum, line) => sum + line.amount, 0) !== beforeDiscount) problem = 'its lines do not add up to the total before tax. Tax included in the price or a discount on one line can cause this.';\n  if (problem) return { json: { ok: false, number, problem } };\n\n  const major = (amount) => amount / (ZERO_DECIMAL.includes(currency) ? 1 : 100);\n  const items = lines.map((line) => {\n    const said = line.quantity_decimal ?? line.quantity ?? 1;\n    const qty = Number(said);\n    // A price per unit only when it is exact.\n    if (Number.isInteger(qty) && qty > 0 && line.amount % qty === 0) return { name: line.description, qty, price: major(line.amount / qty), amount: major(line.amount) };\n    return { name: `${line.description} (quantity ${said})`, qty: 1, price: major(line.amount), amount: major(line.amount) };\n  });\n  const data = {\n    number,\n    issued: day(inv.created),\n    ...(inv.due_date ? { due: day(inv.due_date) } : {}),\n    company: { name: inv.account_name || 'Your company', address: 'Your address' },\n    customer: { name: inv.customer_name || inv.customer_email, email: inv.customer_email },\n    currency: currency.toUpperCase(),\n    items,\n    subtotal: major(beforeDiscount),\n    ...(beforeDiscount !== net ? { discount: major(beforeDiscount - net) } : {}),\n    ...(inv.total !== net ? { tax: major(inv.total - net) } : {}),\n    total: major(inv.total),\n    notes: 'Paid with Stripe. Thank you!',\n  };\n  return {\n    json: { ok: true, event_id: event.id, number, email: inv.customer_email, customer_name: data.customer.name, currency: data.currency, total: data.total, paid_date: day(paidAt), data },\n  };\n});\n"
+      },
+      "id": "read-the-stripe-invoice",
+      "name": "Read the Stripe invoice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
         "conditions": {
           "options": {
             "caseSensitive": true,
@@ -113,21 +125,13 @@
           },
           "conditions": [
             {
-              "id": "has-email",
-              "leftValue": "={{ $json.data.object.customer_email }}",
-              "rightValue": "",
+              "id": "can-send",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
               "operator": {
-                "type": "string",
-                "operation": "notEmpty"
-              }
-            },
-            {
-              "id": "positive-total",
-              "leftValue": "={{ $json.data.object.total }}",
-              "rightValue": 0,
-              "operator": {
-                "type": "number",
-                "operation": "gt"
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
               }
             }
           ],
@@ -136,11 +140,11 @@
         "options": {}
       },
       "id": "validate-invoice",
-      "name": "Validate email & paid amount",
+      "name": "Can this invoice be sent?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        240,
+        660,
         0
       ]
     },
@@ -154,15 +158,15 @@
           "value": "#billing-ops",
           "mode": "name"
         },
-        "text": "=Skipped Stripe invoice {{ $json.data.object.number || $json.data.object.id }}: missing customer_email or zero total (amount={{ $json.data.object.total }}).",
+        "text": "=Stripe invoice {{ $json.number }} was not emailed: {{ $json.problem }} Nothing was sent to the customer.",
         "otherOptions": {}
       },
       "id": "slack-alert",
-      "name": "Alert ops: invalid invoice",
+      "name": "Alert ops: invoice not sent",
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
       "position": [
-        240,
+        660,
         220
       ],
       "credentials": {
@@ -183,13 +187,13 @@
           "parameters": [
             {
               "name": "Idempotency-Key",
-              "value": "={{ $json.id }}"
+              "value": "={{ $json.event_id }}"
             }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ (() => { const inv = $json.data.object; const div = ['jpy','krw','vnd','clp','pyg'].includes((inv.currency || '').toLowerCase()) ? 1 : 100; return JSON.stringify({ template: 'tpl_REPLACE_ME', output: 'pdf', filename: 'invoice-' + (inv.number || inv.id), data: { number: inv.number || inv.id, issued: new Date(inv.created * 1000).toISOString().slice(0, 10), due: inv.due_date ? new Date(inv.due_date * 1000).toISOString().slice(0, 10) : new Date(inv.created * 1000).toISOString().slice(0, 10), company: { name: inv.account_name || 'Your company', address: 'Your address' }, customer: { name: inv.customer_name || inv.customer_email, email: inv.customer_email }, items: inv.lines.data.map(l => ({ name: l.description, qty: l.quantity, price: (l.price ? l.price.unit_amount : l.amount / l.quantity) / div, amount: l.amount / div })), total: inv.total / div, notes: 'Paid with Stripe. Thank you!' } }); })() }}",
+        "jsonBody": "={{ JSON.stringify({ template: 'tpl_REPLACE_ME', output: 'pdf', filename: 'invoice-' + $json.number, data: $json.data }) }}",
         "options": {
           "response": {
             "response": {
@@ -203,7 +207,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        620,
+        880,
         0
       ],
       "credentials": {
@@ -211,14 +215,17 @@
           "id": "",
           "name": "Docspout API key"
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {
-        "sendTo": "={{ $('Stripe: invoice paid').item.json.data.object.customer_email }}",
-        "subject": "=Your invoice {{ $('Stripe: invoice paid').item.json.data.object.number || $('Stripe: invoice paid').item.json.data.object.id }}",
+        "sendTo": "={{ $('Read the Stripe invoice').item.json.email }}",
+        "subject": "=Your invoice {{ $('Read the Stripe invoice').item.json.number }}",
         "emailType": "text",
-        "message": "=Hi {{ $('Stripe: invoice paid').item.json.data.object.customer_name || 'there' }},\n\nThanks for your payment. Your invoice PDF is attached for your records.",
+        "message": "=Hi {{ $('Read the Stripe invoice').item.json.customer_name }},\n\nThanks for your payment. Your invoice PDF is attached for your records.",
         "options": {
           "attachmentsUi": {
             "attachmentsBinary": [
@@ -234,8 +241,8 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
-        980,
-        -60
+        1100,
+        0
       ],
       "webhookId": "docspout-gmail-1",
       "credentials": {
@@ -247,8 +254,21 @@
     },
     {
       "parameters": {
+        "jsCode": "// Gmail passes on its own reply, not the PDF, so the PDF is picked up again for Drive.\nreturn $('Render invoice PDF').all().map((pdf, i) => ({ json: {}, binary: pdf.binary, pairedItem: i }));\n"
+      },
+      "id": "keep-the-pdf-for-drive",
+      "name": "Keep the PDF for Drive",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
         "operation": "upload",
-        "name": "=invoice-{{ $('Stripe: invoice paid').item.json.data.object.number || $('Stripe: invoice paid').item.json.data.object.id }}.pdf",
+        "name": "=invoice-{{ $('Read the Stripe invoice').item.json.number }}.pdf",
         "driveId": {
           "__rl": true,
           "mode": "list",
@@ -267,8 +287,8 @@
       "type": "n8n-nodes-base.googleDrive",
       "typeVersion": 3,
       "position": [
-        980,
-        140
+        1540,
+        0
       ],
       "credentials": {
         "googleDriveOAuth2Api": {
@@ -284,37 +304,43 @@
             {
               "id": "f-num",
               "name": "invoice_number",
-              "value": "={{ $('Stripe: invoice paid').item.json.data.object.number || $('Stripe: invoice paid').item.json.data.object.id }}",
+              "value": "={{ $('Read the Stripe invoice').item.json.number }}",
               "type": "string"
             },
             {
               "id": "f-date",
               "name": "paid_date",
-              "value": "={{ new Date($('Stripe: invoice paid').item.json.data.object.created * 1000).toISOString().slice(0, 10) }}",
+              "value": "={{ $('Read the Stripe invoice').item.json.paid_date }}",
               "type": "string"
             },
             {
               "id": "f-cust",
               "name": "customer_name",
-              "value": "={{ $('Stripe: invoice paid').item.json.data.object.customer_name || $('Stripe: invoice paid').item.json.data.object.customer_email }}",
+              "value": "={{ $('Read the Stripe invoice').item.json.customer_name }}",
               "type": "string"
             },
             {
               "id": "f-email",
               "name": "customer_email",
-              "value": "={{ $('Stripe: invoice paid').item.json.data.object.customer_email }}",
+              "value": "={{ $('Read the Stripe invoice').item.json.email }}",
               "type": "string"
             },
             {
               "id": "f-total",
               "name": "total",
-              "value": "={{ $('Stripe: invoice paid').item.json.data.object.total / 100 }}",
+              "value": "={{ $('Read the Stripe invoice').item.json.total }}",
               "type": "number"
+            },
+            {
+              "id": "f-currency",
+              "name": "currency",
+              "value": "={{ $('Read the Stripe invoice').item.json.currency }}",
+              "type": "string"
             },
             {
               "id": "f-event",
               "name": "stripe_event_id",
-              "value": "={{ $('Stripe: invoice paid').item.json.id }}",
+              "value": "={{ $('Read the Stripe invoice').item.json.event_id }}",
               "type": "string"
             },
             {
@@ -338,8 +364,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1220,
-        140
+        1760,
+        0
       ]
     },
     {
@@ -366,8 +392,8 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        1460,
-        140
+        1980,
+        0
       ],
       "credentials": {
         "googleSheetsOAuth2Api": {
@@ -386,7 +412,7 @@
           "value": "#billing-ops",
           "mode": "name"
         },
-        "text": "=Invoice {{ $('Prepare ledger row').item.json.invoice_number }} ({{ $('Prepare ledger row').item.json.total }}) emailed to {{ $('Prepare ledger row').item.json.customer_email }} and archived: {{ $('Prepare ledger row').item.json.drive_url }}",
+        "text": "=Invoice {{ $('Prepare ledger row').item.json.invoice_number }} ({{ $('Prepare ledger row').item.json.currency }} {{ $('Prepare ledger row').item.json.total }}) emailed to {{ $('Prepare ledger row').item.json.customer_email }} and archived: {{ $('Prepare ledger row').item.json.drive_url }}",
         "otherOptions": {}
       },
       "id": "slack-confirm",
@@ -394,8 +420,8 @@
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
       "position": [
-        1700,
-        140
+        2200,
+        0
       ],
       "credentials": {
         "slackApi": {
@@ -410,14 +436,36 @@
       "main": [
         [
           {
-            "node": "Validate email & paid amount",
+            "node": "Skip a redelivered event",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Validate email & paid amount": {
+    "Skip a redelivered event": {
+      "main": [
+        [
+          {
+            "node": "Read the Stripe invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the Stripe invoice": {
+      "main": [
+        [
+          {
+            "node": "Can this invoice be sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Can this invoice be sent?": {
       "main": [
         [
           {
@@ -428,7 +476,7 @@
         ],
         [
           {
-            "node": "Alert ops: invalid invoice",
+            "node": "Alert ops: invoice not sent",
             "type": "main",
             "index": 0
           }
@@ -442,7 +490,24 @@
             "node": "Email the PDF",
             "type": "main",
             "index": 0
-          },
+          }
+        ]
+      ]
+    },
+    "Email the PDF": {
+      "main": [
+        [
+          {
+            "node": "Keep the PDF for Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep the PDF for Drive": {
+      "main": [
+        [
           {
             "node": "Archive PDF to Google Drive",
             "type": "main",

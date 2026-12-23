@@ -1,5 +1,5 @@
 {
-  "name": "Docspout: Google Sheet → bulk certificates",
+  "name": "Create a PDF certificate for every row of a Google Sheet",
   "nodes": [
     {
       "parameters": {
@@ -19,7 +19,7 @@
     },
     {
       "parameters": {
-        "content": "## 1. Read the sheet\n**Run** starts the flow by hand, so nothing renders until you choose. **Read the sheet** loads every row of the `Sheet1` tab, so keep the header row as `Name, Course, Date, Instructor, Verify URL` and put your sheet URL in this node. The free plan allows 50 rows per batch, so split longer sheets across runs.",
+        "content": "## 1. Read the sheet\nNothing renders until you press **Run**. Keep the header row as `Name, Course, Date, Instructor, Verify URL`. The free plan allows 50 rows per batch, so split longer sheets.",
         "height": 620,
         "width": 440,
         "color": 7
@@ -35,7 +35,7 @@
     },
     {
       "parameters": {
-        "content": "## 2. Build rows and start the batch\n**Build batch rows** turns each sheet line into one row object, accepts `Name` or `name` style headers, and hashes the rows into `batch_key`. **Start the batch** posts all rows to `/v1/batches` in one request with `batch_key` as its `Idempotency-Key`, so rerunning the same rows within 7 days returns the first batch instead of billing twice.",
+        "content": "## 2. Build rows and start the batch\nEach sheet row becomes one certificate, sent in one request. The key comes from the rows themselves, so running the same rows again within 7 days returns the first batch and bills nothing extra.",
         "height": 620,
         "width": 440,
         "color": 7
@@ -125,6 +125,9 @@
       },
       "id": "start-the-batch",
       "name": "Start the batch",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [

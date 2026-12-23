@@ -1,9 +1,9 @@
 {
-  "name": "Docspout: weekly report from Airtable",
+  "name": "Email a weekly PDF report from Airtable records",
   "nodes": [
     {
       "parameters": {
-        "content": "## Weekly report from Airtable to PDF\n\nFor shop owners and agencies who track orders in Airtable and want a weekly summary as a PDF link in their inbox.\n\n### How it works\n1. Every Monday at 08:00 the workflow starts.\n2. It finds Airtable records dated in the last 7 days.\n3. **Summarize the week** totals revenue and orders and ranks the top 5 products and channels.\n4. Docspout fills your report template, and Gmail sends you a link to the PDF.\n5. Rerunning the same week within 7 days replays the first PDF, or returns an error if the data changed.\n\n### Setup\n1. In Docspout (free tier: 100 PDFs/month, no card needed), publish a **Weekly report** starter and copy its `tpl_...` id.\n2. Paste it over `tpl_REPLACE_ME` in **Render the report**.\n3. Create a **Header Auth** credential named `Docspout API key` (`Authorization` = `Bearer sk_test_...`, then a live key) and select it in **Render the report**.\n4. Connect Airtable and Gmail, then set your base and table in **Last week's orders**. Expected fields: `Date, Product, Amount, Channel`.\n5. Replace `you@example.com` in **Email the link** and `Your store` in **Summarize the week**.\n\nWorks on n8n Cloud and self-hosted through the standard HTTP Request node. Test keys watermark the PDF. Links last as long as your plan keeps files (7 days on free).",
+        "content": "## Weekly report from Airtable to PDF\n\nFor shop owners and agencies who track orders in Airtable and want a weekly summary as a PDF in their inbox.\n\n### How it works\n1. Every Monday at 08:00 the workflow starts.\n2. It finds Airtable records dated in the last 7 days, not counting today. If there are none, nothing is sent.\n3. **Summarize the week** totals revenue and orders, works out the average order and ranks the top 5 products and channels.\n4. Docspout fills your report template, and Gmail sends you the PDF.\n5. Rerunning the same week within 7 days replays the first PDF, or returns an error if the data changed.\n\n### Setup\n1. In Docspout (free tier: 100 PDFs/month, no card needed), publish a **Weekly report** starter and copy its `tpl_...` id.\n2. Paste it over `tpl_REPLACE_ME` in **Render the report**.\n3. Create a **Header Auth** credential named `Docspout API key` (`Authorization` = `Bearer sk_test_...`, then a live key) and select it in **Render the report**.\n4. Connect Airtable and Gmail, then set your base and table in **Last week's orders**. Expected fields: `Date, Product, Amount, Channel`.\n5. Replace `you@example.com` in **Email the PDF** and `Your store` in **Summarize the week**.\n\nWorks on n8n Cloud and self-hosted through the standard HTTP Request node. Test keys watermark the PDF.\n\nThe starter prints amounts in US dollars. If you sell in another currency, change the format in the template editor.",
         "height": 1020,
         "width": 700,
         "color": 1
@@ -19,7 +19,7 @@
     },
     {
       "parameters": {
-        "content": "## 1. Collect the week\nThe schedule trigger fires every Monday at 08:00. **Last week's orders** searches Airtable with `IS_AFTER({Date}, DATEADD(TODAY(), -7, 'days'))`, so only the last 7 days come back. Point it at your base and table. If your columns differ from `Date, Product, Amount, Channel`, rename them in the next step.",
+        "content": "## 1. Collect the week\nRuns every Monday at 08:00 and reads last week's records, Monday to Sunday. Expected columns: `Date, Product, Amount, Channel`. If yours differ, rename them in **Summarize the week**.",
         "height": 600,
         "width": 440,
         "color": 7
@@ -35,7 +35,7 @@
     },
     {
       "parameters": {
-        "content": "## 2. Summarize, render and send\n**Summarize the week** adds up revenue and orders and ranks the top 5 products and channels in code, so no model touches the numbers. **Render the report** sends them with the key `weekly-<Monday date>`, so a rerun within 7 days replays the same PDF instead of billing twice. Conversion is sent as 0 until you calculate it. **Email the link** mails the PDF link.",
+        "content": "## 2. Summarize, render and send\nCode does the sums, so no AI model touches the numbers. A record without a product, channel or usable amount stops the report. A rerun in the same week gets the same PDF.",
         "height": 600,
         "width": 660,
         "color": 7
@@ -85,7 +85,7 @@
           "mode": "url",
           "value": ""
         },
-        "filterByFormula": "IS_AFTER({Date}, DATEADD(TODAY(), -7, 'days'))",
+        "filterByFormula": "AND(NOT(IS_BEFORE({Date}, DATEADD(TODAY(), -7, 'days'))), IS_BEFORE({Date}, TODAY()))",
         "options": {}
       },
       "id": "airtable",
@@ -105,7 +105,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Expects Airtable fields: Date, Product, Amount, Channel. Rename to match your table.\nconst items = $input.all().map((i) => i.json.fields ?? i.json);\nconst sum = (xs) => xs.reduce((a, b) => a + b, 0);\nconst count = (key) => Object.entries(items.reduce((m, r) => ({ ...m, [r[key]]: (m[r[key]] ?? 0) + 1 }), {}))\n  .sort((a, b) => b[1] - a[1]).slice(0, 5).map(([label, n]) => ({ label: String(label), value: String(n) }));\nconst monday = new Date(); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7) - 7);\nreturn [{ json: {\n  client: 'Your store',\n  week: monday.toISOString().slice(0, 10),\n  kpis: { revenue: sum(items.map((r) => Number(r.Amount) || 0)), orders: items.length, conversion: 0 },\n  sections: [\n    { title: 'Top products', rows: count('Product') },\n    { title: 'Orders by channel', rows: count('Channel') },\n  ],\n} }];"
+        "jsCode": "// Expects Airtable fields: Date, Product, Amount, Channel. Rename to match your table.\nconst items = $input.all().map((i) => i.json.fields ?? i.json);\n// A missing column or a bad amount stops the report, so no order is left out or shown as \"undefined\".\nconst cents = items.map((r) => {\n  for (const column of ['Product', 'Channel']) {\n    if (!String(r[column] ?? '').trim()) throw new Error(`The order on ${r.Date} has no ${column}. Fix it in Airtable and run this again.`);\n  }\n  // Cents from the decimal as written, half away from zero. A float would round 1.005 down.\n  const amount = typeof r.Amount === 'number' && Math.abs(r.Amount) < 1e-6 ? '0' : r.Amount;\n  const parts = (typeof amount === 'number' || typeof amount === 'string') && /^(-?)(\\d+)(?:\\.(\\d+))?$/.exec(String(amount));\n  if (!parts) throw new Error(`The order for ${r.Product} on ${r.Date} has no usable Amount. Fix it in Airtable and run this again.`);\n  const [, sign, units, rest = ''] = parts;\n  const n = Number(units) * 100 + Number(`${rest}00`.slice(0, 2)) + (rest[2] >= '5' ? 1 : 0);\n  return sign ? -n : n;\n});\nconst total = cents.reduce((a, b) => a + b, 0);\nconst count = (key) => Object.entries(items.reduce((m, r) => ({ ...m, [r[key]]: (m[r[key]] ?? 0) + 1 }), {}))\n  .sort((a, b) => b[1] - a[1]).slice(0, 5).map(([label, n]) => ({ label: String(label), value: String(n) }));\n// Last week's Monday, in the workflow's own time zone.\nconst monday = $now.startOf('week').minus({ weeks: 1 }).toISODate();\nreturn [{ json: {\n  client: 'Your store',\n  week: monday,\n  kpis: { revenue: total / 100, orders: items.length, average_order: Math.round(total / items.length) / 100 },\n  sections: [\n    { title: 'Top products', rows: count('Product') },\n    { title: 'Orders by channel', rows: count('Channel') },\n  ],\n} }];"
       },
       "id": "code",
       "name": "Summarize the week",
@@ -133,11 +133,20 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ template: 'tpl_REPLACE_ME', filename: 'weekly-report-' + $json.week, data: $json }) }}",
-        "options": {}
+        "jsonBody": "={{ JSON.stringify({ template: 'tpl_REPLACE_ME', output: 'pdf', filename: 'weekly-report-' + $json.week, data: $json }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
       },
       "id": "render-the-report",
       "name": "Render the report",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -156,11 +165,19 @@
         "sendTo": "you@example.com",
         "subject": "=Weekly report {{ $('Summarize the week').item.json.week }}",
         "emailType": "text",
-        "message": "=This week's report: {{ $json.url }}",
-        "options": {}
+        "message": "=The report for the week of {{ $('Summarize the week').item.json.week }} is attached.",
+        "options": {
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {
+                "property": "data"
+              }
+            ]
+          }
+        }
       },
       "id": "gmail",
-      "name": "Email the link",
+      "name": "Email the PDF",
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.1,
       "position": [
@@ -214,7 +231,7 @@
       "main": [
         [
           {
-            "node": "Email the link",
+            "node": "Email the PDF",
             "type": "main",
             "index": 0
           }

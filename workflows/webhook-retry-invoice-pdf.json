@@ -12,17 +12,23 @@
       "name": "Webhook Trigger",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [0, 0]
+      "position": [
+        0,
+        0
+      ]
     },
     {
       "parameters": {
-        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst invoiceNumber = String(body.invoice_number ?? '').trim();\nif (!invoiceNumber) throw new Error('invoice_number is missing. It is the Idempotency-Key, so every invoice needs its own.');\nreturn [{\n  json: {\n    template: 'tpl_REPLACE_ME',\n    invoice_number: invoiceNumber,\n    webhook_received_at: new Date().toISOString(),\n    data: {\n      number: invoiceNumber,\n      issued: body.issued || '2026-12-15',\n      due: body.due || '2026-12-29',\n      company: { name: 'Horizon Studio LLC', address: '410 Market St, Austin, TX 78701' },\n      customer: {\n        name: body.customer_name || 'Cedar Logistics Inc',\n        email: body.customer_email || 'finance@cedar.example.com'\n      },\n      items: body.items || [\n        { name: 'Workflow automation rollout', qty: 1, price: 3600, amount: 3600 },\n        { name: 'Webhook reliability audit', qty: 1, price: 1200, amount: 1200 }\n      ],\n      total: body.total || 4800,\n      notes: 'Net 14 - thank you for your business.'\n    }\n  }\n}];"
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst invoiceNumber = String(body.invoice_number ?? '').trim();\nif (!invoiceNumber) throw new Error('invoice_number is missing. It is the Idempotency-Key, so every invoice needs its own.');\n// Nothing is filled in for you: Docspout refuses an invoice that lacks a customer, items or a total, and names the field.\nreturn [{\n  json: {\n    template: 'tpl_REPLACE_ME',\n    invoice_number: invoiceNumber,\n    webhook_received_at: new Date().toISOString(),\n    data: {\n      number: invoiceNumber,\n      issued: body.issued,\n      due: body.due,\n      // Your own company, as it should print.\n      company: { name: 'Your company', address: 'Your address' },\n      customer: { name: body.customer_name, email: body.customer_email },\n      items: body.items,\n      total: body.total,\n      notes: body.notes\n    }\n  }\n}];"
       },
       "id": "prepare-payload",
       "name": "Client Row (Code)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [240, 0]
+      "position": [
+        240,
+        0
+      ]
     },
     {
       "parameters": {
@@ -54,9 +60,15 @@
       },
       "id": "render-pdf",
       "name": "Render Invoice PDF",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [500, 0],
+      "position": [
+        500,
+        0
+      ],
       "credentials": {
         "httpHeaderAuth": {
           "id": "",

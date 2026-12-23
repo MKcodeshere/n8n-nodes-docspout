@@ -35,7 +35,7 @@
     },
     {
       "parameters": {
-        "content": "## 1. Intake and guard\nThe form collects the graduate name (any script), email, course, language, date and instructor, and marks every field except the date as required. **Validate graduate details** still checks that name and email are not empty, because other triggers can feed this flow. Failures go to **Alert ops: missing details** in `#training-ops` instead of rendering a certificate with blanks.",
+        "content": "## 1. Intake and guard\nThe form collects the graduate name (any script), email, course, language, date and instructor, and marks every field as required. **Validate graduate details** still checks that name and email are not empty, because other triggers can feed this flow. Failures go to **Alert ops: missing details** in `#training-ops` instead of rendering a certificate with blanks.",
         "height": 900,
         "width": 540,
         "color": 7
@@ -220,7 +220,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Map language selection to the matching Docspout template ID and build deterministic verify URL + idempotency key.\nconst DEFAULT_TEMPLATE = 'tpl_REPLACE_ME';\nconst TEMPLATE_BY_LANG = {\n  'English': DEFAULT_TEMPLATE,\n  'Arabic (RTL)': DEFAULT_TEMPLATE, // Optional: replace with your RTL Arabic Certificate template ID\n  'Tamil': DEFAULT_TEMPLATE,        // Optional: replace with your Tamil Certificate template ID\n  'Hindi': DEFAULT_TEMPLATE,\n  'Spanish': DEFAULT_TEMPLATE,\n};\n\nconst hashHex = (input) => {\n  let h = 2166136261;\n  for (let i = 0; i < input.length; i++) {\n    h ^= input.charCodeAt(i);\n    h = Math.imul(h, 16777619);\n  }\n  return (h >>> 0).toString(16).padStart(8, '0').toUpperCase();\n};\n\nreturn $input.all().map((item) => {\n  const raw = item.json ?? {};\n  const name = String(raw['Graduate Name'] ?? raw.name ?? '').trim();\n  const email = String(raw['Graduate Email'] ?? raw.email ?? '').trim().toLowerCase();\n  const course = String(raw['Course Title'] ?? raw.course ?? 'Course Completion').trim();\n  const language = String(raw['Language'] ?? raw.language ?? 'English').trim();\n  const date = String(raw['Completion Date'] ?? raw.date ?? new Date().toISOString().slice(0, 10)).trim();\n  const instructor = String(raw['Instructor'] ?? raw.instructor ?? 'Lead Instructor').trim();\n  const certCode = `CRT-${date.slice(0, 4)}-${hashHex(`${email}|${course}|${date}`)}`;\n  const verifyUrl = raw['Verify URL'] ?? raw.verify_url ?? `https://verify.example.com/cert/${certCode}`;\n  const template = TEMPLATE_BY_LANG[language] || DEFAULT_TEMPLATE;\n  return {\n    json: {\n      template,\n      certificate_id: certCode,\n      language,\n      email,\n      name,\n      course,\n      date,\n      instructor,\n      verify_url: verifyUrl,\n      idempotency_key: `cert-${certCode.toLowerCase()}`,\n    },\n  };\n});"
+        "jsCode": "// Map language selection to the matching Docspout template ID and build deterministic verify URL + idempotency key.\nconst DEFAULT_TEMPLATE = 'tpl_REPLACE_ME';\nconst TEMPLATE_BY_LANG = {\n  'English': DEFAULT_TEMPLATE,\n  'Arabic (RTL)': DEFAULT_TEMPLATE, // Optional: replace with your RTL Arabic Certificate template ID\n  'Tamil': DEFAULT_TEMPLATE,        // Optional: replace with your Tamil Certificate template ID\n  'Hindi': DEFAULT_TEMPLATE,\n  'Spanish': DEFAULT_TEMPLATE,\n};\n\nconst hashHex = (input) => {\n  let h = 2166136261;\n  for (let i = 0; i < input.length; i++) {\n    h ^= input.charCodeAt(i);\n    h = Math.imul(h, 16777619);\n  }\n  return (h >>> 0).toString(16).padStart(8, '0').toUpperCase();\n};\n\nreturn $input.all().map((item) => {\n  const raw = item.json ?? {};\n  const name = String(raw['Graduate Name'] ?? raw.name ?? '').trim();\n  const email = String(raw['Graduate Email'] ?? raw.email ?? '').trim().toLowerCase();\n  const course = String(raw['Course Title'] ?? raw.course ?? '').trim();\n  const language = String(raw['Language'] ?? raw.language ?? 'English').trim();\n  const date = String(raw['Completion Date'] ?? raw.date ?? '').trim();\n  const instructor = String(raw['Instructor'] ?? raw.instructor ?? '').trim();\n  const certCode = `CRT-${date.slice(0, 4)}-${hashHex(`${email}|${course}|${date}`)}`;\n  const verifyUrl = raw['Verify URL'] ?? raw.verify_url ?? `https://verify.example.com/cert/${certCode}`;\n  const template = TEMPLATE_BY_LANG[language] || DEFAULT_TEMPLATE;\n  return {\n    json: {\n      template,\n      certificate_id: certCode,\n      language,\n      email,\n      name,\n      course,\n      date,\n      instructor,\n      verify_url: verifyUrl,\n      idempotency_key: `cert-${certCode.toLowerCase()}`,\n    },\n  };\n});"
       },
       "id": "route-language",
       "name": "Route language & build payload",
@@ -270,7 +270,10 @@
           "id": "",
           "name": "Docspout API key"
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {
@@ -451,6 +454,19 @@
           "name": "Slack account"
         }
       }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Gmail passes on its own reply, not the PDF, so the PDF is picked up again for Drive.\nreturn $('Render certificate PDF').all().map((pdf, i) => ({ json: {}, binary: pdf.binary, pairedItem: i }));\n"
+      },
+      "id": "keep-the-pdf-for-drive",
+      "name": "Keep the PDF for Drive",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        80
+      ]
     }
   ],
   "connections": {
@@ -501,11 +517,6 @@
             "node": "Email certificate PDF",
             "type": "main",
             "index": 0
-          },
-          {
-            "node": "Archive PDF to Google Drive",
-            "type": "main",
-            "index": 0
           }
         ]
       ]
@@ -537,6 +548,28 @@
         [
           {
             "node": "Notify Slack: certificate issued",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email certificate PDF": {
+      "main": [
+        [
+          {
+            "node": "Keep the PDF for Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep the PDF for Drive": {
+      "main": [
+        [
+          {
+            "node": "Archive PDF to Google Drive",
             "type": "main",
             "index": 0
           }
