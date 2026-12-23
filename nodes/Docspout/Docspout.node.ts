@@ -6,10 +6,12 @@ import type {
   INodePropertyOptions,
   INodeType,
   INodeTypeDescription,
+  JsonObject,
   ResourceMapperField,
   ResourceMapperFields,
 } from "n8n-workflow";
-import { NodeConnectionTypes, NodeOperationError } from "n8n-workflow";
+import { createHash } from "crypto";
+import { NodeApiError, NodeConnectionTypes, NodeOperationError } from "n8n-workflow";
 
 type JsonSchema = { type?: string; properties?: Record<string, JsonSchema>; required?: string[]; items?: JsonSchema };
 
@@ -27,8 +29,17 @@ async function api(ctx: IExecuteFunctions | ILoadOptionsFunctions, method: "GET"
 function fieldType(schema: JsonSchema): ResourceMapperField["type"] {
   if (schema.type === "number") return "number";
   if (schema.type === "boolean") return "boolean";
-  if (schema.type === "array" || schema.type === "object") return "object";
+  if (schema.type === "array") return "array"; // n8n refuses a list in a field marked "object"
+  if (schema.type === "object") return "object";
   return "string";
+}
+
+// n8n shows a list or an object as an empty JSON box, and gives an AI agent only this label. So the label
+// names what goes inside: "items (list of qty, name, price)".
+function fieldLabel(id: string, schema: JsonSchema): string {
+  const inside = Object.keys((schema.type === "array" ? schema.items : schema)?.properties ?? {}).join(", ");
+  if (!inside) return id;
+  return schema.type === "array" ? `${id} (list of ${inside})` : `${id} (${inside})`;
 }
 
 export class Docspout implements INodeType {
@@ -93,7 +104,7 @@ export class Docspout implements INodeType {
         name: "idempotencyKey",
         type: "string",
         default: "",
-        description: "Leave empty to use the execution, node and item, which only covers a step re-run inside one execution. A webhook redelivery or Retry execution gets a new execution ID, so set a business ID that stays the same per item, such as the Stripe invoice ID or order ID. At most 255 characters.",
+        description: "Leave empty to use the execution, node, item and data, which only covers a step re-run inside one execution. A webhook redelivery or Retry execution gets a new execution ID, so set a business ID that stays the same per item, such as the Stripe invoice ID or order ID. At most 255 characters.",
       },
     ],
   };
@@ -114,7 +125,7 @@ export class Docspout implements INodeType {
         return {
           fields: Object.entries(res.fields.properties ?? {}).map(([id, schema]) => ({
             id,
-            displayName: id,
+            displayName: fieldLabel(id, schema),
             required: required.has(id),
             defaultMatch: false,
             display: true,
@@ -132,23 +143,37 @@ export class Docspout implements INodeType {
     for (let i = 0; i < items.length; i++) {
       const operation = this.getNodeParameter("operation", i) as string;
       const template = this.getNodeParameter("template", i) as string;
-      // Without a key of your own, the key comes from the execution and item. n8n's Retry execution starts a
-      // new execution, so only a key of your own survives it.
+      // Without a key of your own, the key comes from the execution, node, item and data. The data has to be in
+      // it: a loop or an AI agent runs this node many times in one execution, always as item 0. n8n's Retry
+      // execution starts a new execution, so only a key of your own survives it.
       // String() because an expression such as {{ $json.id }} can return a number.
       const custom = String(this.getNodeParameter("idempotencyKey", i, "") ?? "").trim();
-      const idempotency = { "Idempotency-Key": custom || `n8n-${executionId}-${this.getNode().id}-${i}` };
+      const send = async (path: string, body: IDataObject) => {
+        const data = createHash("sha256").update(JSON.stringify(body)).digest("hex").slice(0, 32);
+        const headers = { "Idempotency-Key": custom || `n8n-${executionId}-${this.getNode().id}-${i}-${data}` };
+        try {
+          return (await api(this, "POST", path, body, headers)) as IDataObject;
+        } catch (error) {
+          // n8n puts Docspout's own words ("items[0].name is required") under a general headline, and an AI
+          // agent is given only the headline. So Docspout's words become the headline, and the agent can
+          // correct its data.
+          const reason = (error as { description?: unknown }).description;
+          if (typeof reason !== "string" || !reason) throw new NodeApiError(this.getNode(), error as JsonObject, { itemIndex: i });
+          throw new NodeOperationError(this.getNode(), reason, { itemIndex: i });
+        }
+      };
       if (operation === "batch") {
         const raw = this.getNodeParameter("rows", i) as string | IDataObject[];
         const rows = typeof raw === "string" ? (JSON.parse(raw) as IDataObject[]) : raw;
         const webhookUrl = this.getNodeParameter("webhookUrl", i) as string;
-        const res = (await api(this, "POST", "/v1/batches", { template, rows, ...(webhookUrl ? { webhook_url: webhookUrl } : {}) }, idempotency)) as IDataObject;
+        const res = await send("/v1/batches", { template, rows, ...(webhookUrl ? { webhook_url: webhookUrl } : {}) });
         out.push({ json: res, pairedItem: i });
         continue;
       }
       const mapped = this.getNodeParameter("fields.value", i, {}) as IDataObject;
       const filename = this.getNodeParameter("filename", i) as string;
       const output = this.getNodeParameter("output", i) as string;
-      const res = (await api(this, "POST", "/v1/renders", { template, data: mapped, ...(filename ? { filename } : {}) }, idempotency)) as IDataObject;
+      const res = await send("/v1/renders", { template, data: mapped, ...(filename ? { filename } : {}) });
       if (res.status !== "succeeded") throw new NodeOperationError(this.getNode(), `Render ${String(res.status)}: ${JSON.stringify(res.error ?? {})}`, { itemIndex: i });
       if (output === "binary") {
         const pdf = (await this.helpers.httpRequest({ method: "GET", url: String(res.url), encoding: "arraybuffer" })) as ArrayBuffer;

@@ -31,7 +31,7 @@ map workflow data to them. Array fields (line items) take an array. Choose the o
 free plan, up to 10,000 on Pro. The call returns a batch id at once. Add a webhook URL to be
 told when it finishes and how many rows succeeded or failed.
 
-By default the key comes from the execution, node and item, so a step re-run inside one execution never double-renders. A webhook redelivery or **Retry execution** starts a new execution with a new id, so set **Idempotency Key** to a business id that stays the same, such as an order, invoice or Stripe event id (for example `{{ $json.id }}`).
+By default the key comes from the execution, node, item and data, so a step re-run inside one execution never double-renders. A webhook redelivery or **Retry execution** starts a new execution with a new id, so set **Idempotency Key** to a business id that stays the same, such as an order, invoice or Stripe event id (for example `{{ $json.id }}`).
 
 ## Example workflows
 
